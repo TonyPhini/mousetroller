@@ -67,7 +67,7 @@ fun misura(c: Canale, fasi: List<Fase>, racconta: (Fase) -> Unit): List<Esito> {
             c.manda(b.array())
             prossimo += (f.ogni * 1e6).toLong()
         }
-        if (!tornati.tryAcquire(f.n, 15, TimeUnit.SECONDS)) throw IOException("si sono persi dei messaggi in «${f.nome}»")
+        if (!tornati.tryAcquire(f.n, 15, TimeUnit.SECONDS)) throw IOException("il collegamento è troppo lento in «${f.nome}»: dopo 15 secondi mancano ancora ${f.n - tornati.availablePermits()} risposte")
         guasto.get()?.let { throw it }
     }
     lettore.join(1000)
@@ -114,7 +114,7 @@ fun misuraDito(c: Canale): Pair<Esito, Int> {
     if (pronte.isNotEmpty()) { liberi.tryAcquire(5, TimeUnit.SECONDS); parti() }
     lettore.join(15_000)
     guasto.get()?.let { throw it }
-    if (lettore.isAlive) throw IOException("si sono perse delle posizioni")
+    if (lettore.isAlive) throw IOException("il collegamento è troppo lento per il trackpad: dopo 15 secondi mancano ancora ${DITO.n - eta.size} posizioni")
     return Esito(DITO, eta) to messaggi
 }
 

@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
 ![Works with Linux and macOS](https://img.shields.io/badge/computer-Linux%20·%20macOS-lightgrey.svg)
 
-*English · [Italiano](README.it.md) · [Download the Android test app](https://github.com/TonyPhini/mousetroller/releases)*
+*English · [Italiano](README.it.md) · [Download the Android app](https://github.com/TonyPhini/mousetroller/releases)*
 
 MouseTroller turns a tablet or a phone into the keyboard, trackpad, mouse, gamepad and remote of your
 computer. A small Rust program on the computer creates real virtual devices, so the system and the
@@ -16,8 +16,8 @@ games see a touchpad, a keyboard and a controller, not a remote-desktop app.
 
 > **Status, December 2026: changing course.** The version that does everything shown below is 0.6.0: the
 > computer shows a QR code and the phone opens a web page. MouseTroller is now becoming a **native Android app
-> that connects over Bluetooth**, with no QR code. The APK you can download today is only the first step:
-> it **measures the Bluetooth and Wi-Fi delay** and does not control the computer yet.
+> that connects over Bluetooth**, with no QR code. The APK you can download today is a **remote for Samsung TVs**
+> and a **Bluetooth and Wi-Fi delay test**. It does not control the computer yet.
 
 ## The keyboard
 
@@ -36,11 +36,13 @@ Round keys, Italian layout, one keyboard for each kind of computer: white letter
   <img src="docs/img/gamepad-3.png" alt="Gamepad without sticks" width="32%">
 </p>
 <p align="center">
-  <img src="docs/img/portrait.png" alt="Upright: trackpad above, compact keyboard below" width="24%">
-  &nbsp;&nbsp;
-  <img src="docs/img/remote.png" alt="Remote with arrows, OK, pointer area and volume" width="24%">
-  &nbsp;&nbsp;
-  <img src="docs/img/remote-night.png" alt="The remote in night mode, with inverted colours" width="24%">
+  <img src="docs/img/portrait.png" alt="Upright: trackpad above, compact keyboard below" width="23%">
+  &nbsp;
+  <img src="docs/img/remote.png" alt="Remote with arrows, OK, pointer area and volume" width="23%">
+  &nbsp;
+  <img src="docs/img/remote-night.png" alt="The remote in night mode, with inverted colours" width="23%">
+  &nbsp;
+  <img src="docs/img/tv.png" alt="TV remote: power, source, arrows, pointer area, volume, channels and coloured keys" width="23%">
 </p>
 
 | | What it does |
@@ -50,6 +52,7 @@ Round keys, Italian layout, one keyboard for each kind of computer: white letter
 | **Mouse** | Two buttons and a wheel that scrolls with inertia |
 | **Gamepad** | Eight layouts. Linux sees an Xbox 360 controller, with rumble; on the Mac the buttons become keys |
 | **Remote** | Arrows, OK, volume, and a pointer you can aim with the gyroscope |
+| **TV remote** | Android app only. Finds a Samsung TV on the Wi-Fi network and controls it directly, without the computer: keys, numbers, TV apps, text, pointer |
 | **Two computers** | Two keys above the keyboard switch from one to the other |
 
 The interface is in Italian for now.
@@ -59,19 +62,25 @@ The interface is in Italian for now.
 | | State |
 |---|---|
 | Computer program and web page (0.6.0) | Work on Linux (Pop!_OS, COSMIC) and macOS. Checked with automated tests and simulated fingers; not yet used daily on a real phone |
-| Android app (0.7.0-prova) | Test app: measures the delay. Tried on the Android emulator, over Wi-Fi only |
-| Bluetooth connection | The computer side registers with BlueZ without root. Delay on a real tablet still to be measured |
-| Keyboard and trackpad in the Android app | Next step |
+| TV remote in the Android app (0.8.1) | Tested on the Android emulator against a simulated TV; not yet on a real one. For Samsung TVs with network control, roughly 2016 and later |
+| Bluetooth connection | Measured on a Galaxy Tab Active3, round trip: 55 ms for a key press. One message per finger movement clogs it (about 35 messages per second get through), so movements will be grouped |
+| Keyboard, trackpad and gamepads in the Android app | Next step |
 
 ## Try it
 
-### Android test app
+### Android app: TV remote
 
-You need Android 12 or later and a Linux computer with Bluetooth, BlueZ, `python3-dbus` and `python3-gi`.
+Android 12 or later. Install the APK from the [releases](https://github.com/TonyPhini/mousetroller/releases), turn the TV on, connect the
+tablet to the same Wi-Fi network and open the app. The first time, the TV asks for permission: choose **Allow**.
+The app remembers the TV's certificate and refuses to connect if it changes.
+
+### Android app: delay test
+
+You also need a Linux computer with Bluetooth, BlueZ, `python3-dbus` and `python3-gi`.
 
 1. On the computer: `python3 android/prova_ritardo/eco.py`
 2. Pair the tablet with the computer from the usual Bluetooth settings.
-3. Install the APK from the [releases](https://github.com/TonyPhini/mousetroller/releases), open it, press **COMINCIA** and leave the tablet still for about a minute.
+3. In the app, tap the small window at the top, then **Prova del ritardo** and **COMINCIA**. Leave the tablet still for about a minute.
 
 The results appear on the screen and are saved on the computer, in `android/prova_ritardo/risultati/`. Nothing is sent anywhere else.
 
@@ -105,6 +114,7 @@ cd android
 | `ricevitore/` | The computer program, in Rust, with the web page inside |
 | `android/` | The Android app, in Kotlin |
 | `android/prova_ritardo/` | The echo program for the delay test |
+| `android/prove/` | Emulator tests, with a simulated Samsung TV |
 
 Issues and pull requests are welcome, in English or Italian.
 
@@ -112,5 +122,5 @@ Issues and pull requests are welcome, in English or Italian.
 
 [MIT](LICENSE). The Jersey 10 and VT323 typefaces are under the SIL Open Font License 1.1, included next to the fonts.
 
-Console and product names belong to their owners and are used only to describe button layouts.
+Console, TV and product names belong to their owners and are used only to describe button layouts and compatibility.
 MouseTroller is not affiliated with, or endorsed by, any of them.
