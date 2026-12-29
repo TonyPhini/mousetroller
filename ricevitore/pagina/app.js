@@ -1,5 +1,5 @@
 import { Channel, hello, join, random16, readWelcome } from '/cifra.js';
-import { BIT, KEY, MODELS, REMOTE, draw, inks } from '/modelli.js';
+import { BIT, KEY, MODELS, REMOTE, TV, TV_NUMERI, draw, inks } from '/modelli.js';
 import { Board, CMD, K, RED, pix, pixClip, plate, thumbBoard, thumbMouse } from '/tastiera.js';
 
 const VERSIONE = '0.6.0';   // uguale a quella di Cargo.toml (c'è un test)
@@ -10,6 +10,8 @@ const store = {
 };
 const session = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* pazienza */ } } };
 const prefs = { mode: store.get('modo', 'trackpad'), vibra: store.get('vibrazione', '1') === '1', notte: store.get('notte', '0') === '1' };
+/** Nell'app per Android: le funzioni native (MainActivity.kt). Nel browser non c'è. */
+const ponte = window.Ponte ?? null;
 const isPhone = matchMedia('(pointer: coarse)').matches;
 const isApple = /iPhone|iPad|Macintosh/.test(navigator.userAgent);
 
@@ -27,6 +29,7 @@ function decode(s) {
   return b;
 }
 function readKey() {
+  if (ponte) return null;   // l'app non passa dal QR
   const back = location.hash === BACK, given = back ? '' : location.hash.slice(1), s = given || store.get('chiave', '');
   try {
     decode(s);
@@ -46,7 +49,7 @@ function readKey() {
   }
 }
 let homeKey = readKey();
-prefs.mode = store.get('modo', 'trackpad');
+prefs.mode = store.get('modo', ponte ? TV.id : 'trackpad');
 
 // ---------------------------------------------------------------- i computer: la pagina arriva da uno, ma può comandarli tutti
 
@@ -287,8 +290,8 @@ function paint() {
 const put = (s, x, y, size, color, align = 'center', font = 'Jersey') => {
   g.font = `${size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.textBaseline = 'middle'; g.fillText(s, x, y);
 };
-const status = () => (link.state === 'collegato' ? `${link.name}${link.delay === null ? '' : `  ${Math.round(link.delay)} ms`}` : `cerco ${pc?.nome || 'il PC'}…`);
-const statusColor = () => (link.state === 'collegato' && !link.name.includes('permesso') ? colors.ink : '#e3001b');
+const status = () => surface.status?.() ?? (link.state === 'collegato' ? `${link.name}${link.delay === null ? '' : `  ${Math.round(link.delay)} ms`}` : `cerco ${pc?.nome || 'il PC'}…`);
+const statusColor = () => ((surface.status ? tv.stato === 'collegata' : link.state === 'collegato' && !link.name.includes('permesso')) ? colors.ink : '#e3001b');
 
 /** Finestrella in alto al centro: nome, stato e porta del menu. */
 function tab(title, cx, y = 8, w = 210) {
@@ -857,8 +860,8 @@ class Remote extends Surface {
   gyro = REST;         // riposo, acceso, negato
   up3 = null;          // direzione «in alto» nelle coordinate del telefono
   carry = [0, 0];
-  constructor() {
-    super(REMOTE);
+  constructor(model = REMOTE) {
+    super(model);
     this.onMotion = (e) => this.motion(e);
     this.again = window.isSecureContext && store.get('giroscopio') === '1';   // acceso l'altra volta: si riaccende al primo tocco
   }
@@ -868,7 +871,7 @@ class Remote extends Surface {
     if (this.isTab?.(p)) return openMenu();
     let k = m.keys.find((k) => k.round && near(p, k.x, k.y) < k.w / 2 + 5) ?? m.keys.find((k) => !k.round && Math.abs(p.x - k.x) < k.w / 2 + 3 && Math.abs(p.y - k.y) < k.h / 2 + 7);
     if (!k && this.isSwitch(p)) return this.wantsSwitch = true;
-    const inZone = Math.abs(p.x - z.x) < z.w / 2 && Math.abs(p.y - z.y) < z.h / 2;
+    const inZone = z && Math.abs(p.x - z.x) < z.w / 2 && Math.abs(p.y - z.y) < z.h / 2;
     this.touches.set(id, k ? { act: k.act, p } : inZone ? { point: true, p } : near(p, m.dpad[0], m.dpad[1]) < m.dpad[2] * 1.2 ? { dpad: true, p } : { p });
     this.update();
   }
@@ -885,19 +888,20 @@ class Remote extends Surface {
     if (this.wantsSwitch || this.again) this.toggle();
     this.wantsSwitch = this.again = false;
   }
-  isSwitch(p) { return Math.abs(p.x) < 130 && p.y > 490 && p.y < 544; }
+  isSwitch(p) { const z = this.m.point; return z && Math.abs(p.x) < 130 && Math.abs(p.y - (z.y + z.h / 2 - 22)) < 26; }
   reset() { this.carry = [0, 0]; super.reset(); }
   shift(x, y) { this.carry[0] += x; this.carry[1] += y; }
   update() {
     const on = new Set();
     for (const t of this.touches.values()) {
       if (t.act) on.add(t.act);
-      if (t.dpad) cross(t.p, this.m.dpad).forEach((a) => on.add(a));
+      if (t.dpad) this.arrows(t.p).forEach((a) => on.add(a));
     }
     this.light(on);
     this.flush();
     dirty();
   }
+  arrows(p) { return cross(p, this.m.dpad); }
   flush() {
     const [x, y] = this.carry.map((v) => clamp(Math.trunc(v), -32000, 32000));
     this.carry[0] -= x; this.carry[1] -= y;
@@ -943,18 +947,121 @@ class Remote extends Surface {
     this.flush();
   }
   extra() {
-    const { ink, paper } = colors, z = this.m.point, on = this.pointing, x = z.x - z.w / 2, y = z.y - z.h / 2;
+    const { ink, paper } = colors, z = this.m.point, on = this.pointing;
+    if (!z) return;
+    const x = z.x - z.w / 2, y = z.y - z.h / 2, l = y + z.label, s = y + z.h - 40;
     g.fillStyle = on ? ink : g.createPattern(dither, 'repeat');
     g.fillRect(x, y, z.w, z.h);
     g.strokeStyle = ink; g.lineWidth = 3; g.strokeRect(x, y, z.w, z.h);
     const gyro = this.gyro === 'acceso';
-    g.fillStyle = on ? ink : paper; g.fillRect(-118, y + 60, 236, 56);
-    put('PUNTA', 0, y + 78, 34, on ? paper : ink);
-    put(gyro ? 'tieni premuto e muovi il telefono' : 'striscia il dito', 0, y + 104, 18, on ? paper : ink, 'center', 'VT');
-    g.fillStyle = gyro ? ink : paper; g.beginPath(); g.roundRect(-100, 498, 200, 36, 5); g.fill(); g.stroke();
-    put(gyro ? 'GIROSCOPIO ACCESO' : 'ACCENDI GIROSCOPIO', 0, 516, 20, gyro ? paper : ink);
+    g.fillStyle = on ? ink : paper; g.fillRect(-118, l, 236, 56);
+    put('PUNTA', 0, l + 18, 34, on ? paper : ink);
+    put(gyro ? 'tieni premuto e muovi il telefono' : z.hint, 0, l + 44, 18, on ? paper : ink, 'center', 'VT');
+    g.fillStyle = gyro ? ink : paper; g.beginPath(); g.roundRect(-100, s, 200, 36, 5); g.fill(); g.stroke();
+    put(gyro ? 'GIROSCOPIO ACCESO' : 'ACCENDI GIROSCOPIO', 0, s + 18, 20, gyro ? paper : ink);
   }
 }
+
+// ---------------------------------------------------------------- telecomando della TV (solo nell'app: un browser non può parlare con la TV)
+
+const tv = { stato: 'cerco', nome: '' };
+const chiedi = (cosa, altro) => ponte.tv(JSON.stringify({ cosa, ...altro }));
+const TV_DICE = { cerco: 'cerco la TV…', permesso: 'sulla TV: «Consenti»', spenta: 'TV spenta o fuori rete', accendo: 'accendo la TV…', nessuna: 'nessuna TV trovata', rete: 'manca il Wi-Fi', negata: 'manca il permesso', cambiata: 'non è la TV di prima', scegli: 'quale TV?' };
+const REPEAT = new Set(['up', 'down', 'left', 'right', 'volup', 'voldown', 'chup', 'chdown']);
+
+class TvRemote extends Remote {
+  constructor() { super(TV); this.sent = 0; }
+  status() { return tv.stato === 'collegata' ? tv.nome : TV_DICE[tv.stato] ?? tv.stato; }
+  /** Una direzione sola: in diagonale la TV riceverebbe due frecce. */
+  arrows(p) {
+    const dx = p.x - this.m.dpad[0], dy = p.y - this.m.dpad[1];
+    if (Math.hypot(dx, dy) < 12) return [];
+    return [Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up')];
+  }
+  /** I tasti tenuti li ripete la pagina, un clic alla volta: se il collegamento cade il volume non continua a salire da solo. */
+  light(set) {
+    const fresh = [...set].filter((a) => !this.lit.has(a));
+    super.light(set);
+    if (this.held && !set.has(this.held)) { clearTimeout(this.timer); this.held = null; }
+    for (const a of fresh) this.press(a);
+  }
+  press(a) {
+    const key = { up: 'KEY_UP', down: 'KEY_DOWN', left: 'KEY_LEFT', right: 'KEY_RIGHT' }[a] ?? this.m.keys.find((k) => k.act === a)?.tv;
+    if (!key) return this.later = a;   // apre qualcosa: si fa al rilascio, altrimenti il dito preme anche quello che compare sotto
+    chiedi('tasto', { tasto: key });
+    if (!REPEAT.has(a)) return;
+    clearTimeout(this.timer);
+    this.held = a;
+    const again = () => { chiedi('tasto', { tasto: key }); this.timer = setTimeout(again, 130); };
+    this.timer = setTimeout(again, 450);
+  }
+  down(id, q) {
+    this.later = null;
+    super.down(id, q);
+    const t = this.touches.get(id);
+    if (t?.point) Object.assign(t, { from: t.p, since: performance.now() });
+  }
+  up(id) {
+    const t = this.touches.get(id);
+    if (t?.point && performance.now() - t.since < 250 && near(t.p, t.from.x, t.from.y) < 8) { chiedi('clic'); tick(); }
+    super.up(id);
+  }
+  reset() { this.later = null; super.reset(); }
+  stop() { clearTimeout(this.timer); clearTimeout(this.wait); this.held = null; super.stop(); }
+  released() {
+    super.released();
+    const a = this.later;
+    this.later = null;
+    if (a === 'power') chiedi('accendi');
+    if (a === 'pagina') { this.m = this.m === TV ? TV_NUMERI : TV; dirty(); }
+    if (a === 'app') { if (tv.stato === 'collegata') chiedi('elenco'); else tvHelp(); }
+    if (a === 'scrivi') { if (tv.stato === 'collegata') tvWrite(); else tvHelp(); }
+  }
+  /** Lo spostamento parte al massimo trenta volte al secondo: di più la TV lo accoda. */
+  flush() {
+    const [x, y] = this.carry.map((v) => clamp(Math.trunc(v), -2000, 2000));
+    if (!x && !y) return;
+    const left = 33 - (performance.now() - this.sent);
+    if (left > 0) { clearTimeout(this.wait); this.wait = setTimeout(() => this.flush(), left); return; }
+    this.sent = performance.now();
+    this.carry[0] -= x; this.carry[1] -= y;
+    chiedi('muovi', { x, y });
+  }
+}
+
+/** Che cosa fare quando la TV non è collegata. */
+function tvHelp() {
+  const again = ['Riprova', () => chiedi('riprova')], other = ['Cerca un’altra TV', () => chiedi('cerca')], no = ['Chiudi', null];
+  const text = {
+    nessuna: ['Nessuna TV', 'Accendi la TV e controlla che sia sulla stessa rete Wi-Fi del tablet. Funziona con le TV Samsung in rete, dal 2016 in poi.', [other, no]],
+    negata: ['Permesso', 'La TV non ha dato il permesso. Tocca Riprova e poi, sulla TV, scegli «Consenti». Se la domanda non compare: Impostazioni della TV → Generali → Gestione dispositivi esterni → Gestione connessione dispositivi.', [again, no]],
+    cambiata: ['Attenzione', 'A quell’indirizzo risponde una TV con un certificato diverso da quello di prima. Può succedere dopo un aggiornamento o un ripristino. Se la TV è la tua, cercala di nuovo.', [other, no]],
+    rete: ['Wi-Fi', 'Il telecomando della TV passa dal Wi-Fi di casa: collega il tablet alla stessa rete della TV.', [again, no]],
+    permesso: ['Permesso', 'Sulla TV è comparsa una domanda: scegli «Consenti» col suo telecomando. Serve una volta sola.', [no]],
+  }[tv.stato] ?? ['TV', 'La TV non risponde. Prova con ACCESO, oppure accendila col suo telecomando.', [again, other, no]];
+  message(...text);
+}
+function tvWrite() {
+  const box = document.createElement('input');
+  box.className = 'riga'; box.autocomplete = 'off'; box.enterKeyHint = 'send';
+  const go = () => { if (box.value) chiedi('scrivi', { testo: box.value }); };
+  message('Scrivi sulla TV', 'Prima scegli sulla TV la casella dove scrivere. Il testo sostituisce quello che c’è.', [['Manda', go], ['Chiudi', null]]);
+  $('m-testo').append(box);
+  box.onkeydown = (e) => { if (e.key === 'Enter') { go(); $('messaggio').hidden = true; } };
+  box.focus();
+}
+window.daPonte = (m) => {
+  if (m.stato) {
+    const before = tv.stato;
+    Object.assign(tv, { stato: m.stato, nome: m.nome || 'TV' });
+    if (before !== m.stato && prefs.mode === TV.id) {
+      if (m.stato === 'collegata') { $('messaggio').hidden = true; tick(true); } else if (['nessuna', 'negata', 'cambiata'].includes(m.stato)) tvHelp();
+    }
+    dirty();
+  }
+  if (m.trovate) message('Quale TV?', '', m.trovate.map((t) => [`${t.nome} · ${t.modello}`, () => chiedi('scegli', { ip: t.ip })]));
+  if (m.app) message('App della TV', m.app.length ? '' : 'La TV non ha mandato l’elenco.', [...m.app.map((a) => [a.nome, () => chiedi('apri', { id: a.id, tipo: a.tipo })]), ['Chiudi', null]]);
+};
 
 // ---------------------------------------------------------------- dita
 
@@ -982,14 +1089,14 @@ export function setMode(id) {
   surface?.stop?.();
   prefs.mode = id;
   store.set('modo', id);
-  if (!['trackpad', 'mouse', REMOTE.id].includes(id)) store.set('ultimo', id);
+  if (!['trackpad', 'mouse', REMOTE.id, TV.id].includes(id)) store.set('ultimo', id);
   const m = MODELS.find((m) => m.id === id);
-  surface = m ? new Pad(m) : id === REMOTE.id ? new Remote() : new Trackpad(id === 'mouse');
+  surface = m ? new Pad(m) : id === REMOTE.id ? new Remote() : id === TV.id ? new TvRemote() : new Trackpad(id === 'mouse');
   resize();
 }
 
 function thumb(id) {
-  const c = document.createElement('canvas'), x = c.getContext('2d'), m = id === REMOTE.id ? REMOTE : MODELS.find((m) => m.id === id);
+  const c = document.createElement('canvas'), x = c.getContext('2d'), m = id === REMOTE.id ? REMOTE : id === TV.id ? TV : MODELS.find((m) => m.id === id);
   c.width = 372; c.height = 186;
   x.fillStyle = colors.paper; x.fillRect(0, 0, 372, 186);
   if (m) {
@@ -1009,7 +1116,8 @@ function openMenu(quick) {
   closeKeyboard(true);
   surface.reset();
   if (quick) return setMode(store.get('ultimo', 'ps2'));
-  const list = [['mouse', 'MOUSE'], ['trackpad', 'TRACKPAD'], ['tastiera', 'TASTIERA'], [REMOTE.id, REMOTE.name], ...MODELS.map((m) => [m.id, m.name])];
+  // nell'app, finché non c'è il Bluetooth col computer, funziona solo la TV
+  const list = ponte ? [[TV.id, TV.name]] : [['mouse', 'MOUSE'], ['trackpad', 'TRACKPAD'], ['tastiera', 'TASTIERA'], [REMOTE.id, REMOTE.name], ...MODELS.map((m) => [m.id, m.name])];
   $('modi').replaceChildren(...list.map(([id, name]) => {
     const b = document.createElement('button');
     b.className = 'figurina' + (id === (board.open ? 'tastiera' : prefs.mode) ? ' si' : '');
@@ -1028,8 +1136,9 @@ function openMenu(quick) {
   $('vibra').hidden = !canVibrate && !(isApple && isPhone);
   $('vibra').classList.toggle('si', prefs.vibra);
   $('notte').classList.toggle('si', prefs.notte);
-  $('intero').hidden = !document.documentElement.requestFullscreen || !!document.fullscreenElement;
-  $('nota').textContent = navigator.standalone === false ? 'Per averla a tutto schermo: Condividi → Aggiungi alla schermata Home.' : '';
+  $('intero').hidden = !!ponte || !document.documentElement.requestFullscreen || !!document.fullscreenElement;
+  $('nota').textContent = ponte ? 'Tastiera, trackpad e controller per il computer arrivano col Bluetooth.' : navigator.standalone === false ? 'Per averla a tutto schermo: Condividi → Aggiungi alla schermata Home.' : '';
+  $('altra-tv').hidden = $('prova').hidden = !ponte;
   $('menu').hidden = false;
   syncKeyboard();
 }
@@ -1038,6 +1147,9 @@ $('vibra').onclick = () => { prefs.vibra = !prefs.vibra; store.set('vibrazione',
 function night() { prefs.notte = !prefs.notte; store.set('notte', prefs.notte ? '1' : '0'); restyle(); dirty(); }
 $('notte').onclick = () => { night(); openMenu(); };
 $('intero').onclick = () => { document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); $('menu').hidden = true; };
+
+$('altra-tv').onclick = () => { $('menu').hidden = true; chiedi('cerca'); };
+$('prova').onclick = () => { $('menu').hidden = true; ponte.prova(); };
 
 function message(title, body, buttons) {
   $('m-titolo').textContent = title;
@@ -1061,12 +1173,14 @@ addEventListener('resize', resize);
 document.addEventListener('fullscreenchange', resize);
 restyle();
 usePc(firstPc());
-setMode([...MODELS.map((m) => m.id), REMOTE.id, 'mouse', 'trackpad', 'tastiera'].includes(prefs.mode) ? prefs.mode : 'trackpad');
+if (ponte) prefs.mode = TV.id;
+setMode([...MODELS.map((m) => m.id), REMOTE.id, ...(ponte ? [TV.id] : []), 'mouse', 'trackpad', 'tastiera'].includes(prefs.mode) ? prefs.mode : 'trackpad');
+if (ponte) chiedi('ciao');
 connect();
 $('tacche').append(...Array.from({ length: 14 }, () => document.createElement('i')));
 [...$('tacche').children].forEach((i, n) => setTimeout(() => i.classList.add('si'), 50 * n));
 Promise.all([document.fonts.load('20px Jersey'), document.fonts.load('20px VT'), new Promise((r) => setTimeout(r, 800))]).finally(() => {
   $('avvio').hidden = true;
   syncKeyboard();
-  if (!homeKey && !leaving) message('Manca la chiave', 'Accendi mousetroller sul PC e inquadra di nuovo il codice QR che mostra.', []);
+  if (!homeKey && !leaving && !ponte) message('Manca la chiave', 'Accendi mousetroller sul PC e inquadra di nuovo il codice QR che mostra.', []);
 });

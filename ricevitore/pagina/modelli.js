@@ -56,8 +56,33 @@ export const REMOTE = {
     { act: 'click', face: 'A', x: -62, y: 618, w: 104, h: 104, round: true }, { act: 'right-click', face: 'B', x: 70, y: 618, w: 84, h: 84, round: true },
     small('back', 'INDIETRO', -104, 716, 96, 46), small('home', 'HOME', 0, 716, 96, 46), small('play', 'PLAY', 104, 716, 96, 46),
     small('voldown', 'VOL −', -104, 780, 96, 46), small('mute', 'MUTO', 0, 780, 96, 46), small('volup', 'VOL +', 104, 780, 96, 46)],
-  point: { x: 0, y: 420, w: 304, h: 236 },
+  point: { x: 0, y: 420, w: 304, h: 236, label: 60, hint: 'striscia il dito' },
   body: [rect(0, 62, 340, 780, 34)],
+};
+
+/** Telecomando della TV (solo nell'app): stesso corpo, più tasti. `tv` è il nome del tasto per la TV; senza, ci pensa l'app. */
+const row = (y, w, h, ...keys) => keys.map(([act, face, tv], i) => ({ ...small(act, face, (i - (keys.length - 1) / 2) * (w + 8), y, w, h), tv }));
+const top3 = (pagina) => [{ ...small('power', 'ACCESO', -104, 100, 96, 46), red: true }, { ...small('source', 'INGRESSO', 0, 100, 96, 46), tv: 'KEY_SOURCE' }, small('pagina', pagina, 104, 100, 96, 46),
+  { act: 'ok', face: 'OK', x: 0, y: 232, w: 58, h: 58, round: true, tv: 'KEY_ENTER' },
+  ...row(358, 96, 46, ['back', 'INDIETRO', 'KEY_RETURN'], ['home', 'HOME', 'KEY_HOME'], ['app', 'APP'])];
+const media = (y) => row(y, 70, 46, ['rew', '◀◀', 'KEY_REWIND'], ['play', 'PLAY', 'KEY_PLAY'], ['pause', 'PAUSA', 'KEY_PAUSE'], ['ff', '▶▶', 'KEY_FF']);
+const tvBody = { id: 'tv', name: 'TV', tall: true, dpad: [0, 232, 92], body: [rect(0, 62, 340, 780, 34)] };
+export const TV = { ...tvBody,
+  keys: [...top3('123'),
+    ...row(574, 96, 52, ['volup', 'VOL +', 'KEY_VOLUP'], ['mute', 'MUTO', 'KEY_MUTE'], ['chup', 'CAN +', 'KEY_CHUP']),
+    ...row(634, 96, 52, ['voldown', 'VOL −', 'KEY_VOLDOWN'], ['scrivi', 'SCRIVI'], ['chdown', 'CAN −', 'KEY_CHDOWN']),
+    ...media(696),
+    ...row(750, 70, 46, ['guide', 'GUIDA', 'KEY_GUIDE'], ['menu', 'MENU', 'KEY_MENU'], ['info', 'INFO', 'KEY_INFO'], ['exit', 'ESCI', 'KEY_EXIT']),
+    ...row(804, 70, 46, ['red', 'ROSSO', 'KEY_RED'], ['green', 'VERDE', 'KEY_GREEN'], ['yellow', 'GIALLO', 'KEY_YELLOW'], ['blue', 'BLU', 'KEY_CYAN'])],
+  point: { x: 0, y: 464, w: 304, h: 148, label: 12, hint: 'striscia · tocca per il clic' },
+};
+/** La stessa coi numeri al posto della zona che punta. */
+export const TV_NUMERI = { ...tvBody,
+  keys: [...top3('PUNTA'),
+    ...[[1, 2, 3], [4, 5, 6], [7, 8, 9]].flatMap((r, i) => row(428 + 72 * i, 96, 64, ...r.map((n) => ['n' + n, String(n), 'KEY_' + n]))),
+    ...row(644, 96, 64, ['dash', '−', 'KEY_PLUS100'], ['n0', '0', 'KEY_0'], ['prech', 'ULTIMO', 'KEY_PRECH']),
+    ...row(716, 70, 46, ['voldown', 'VOL −', 'KEY_VOLDOWN'], ['volup', 'VOL +', 'KEY_VOLUP'], ['chdown', 'CAN −', 'KEY_CHDOWN'], ['chup', 'CAN +', 'KEY_CHUP']),
+    ...media(780)],
 };
 
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -94,7 +119,7 @@ function face(c, k, color) {
     case '○': c.arc(x, y, s, 0, 7); break;
     case '□': c.rect(x - s * 0.9, y - s * 0.9, 1.8 * s, 1.8 * s); break;
     case '△': c.moveTo(x, y - s * 1.1); c.lineTo(x + s * 1.1, y + s * 0.75); c.lineTo(x - s * 1.1, y + s * 0.75); c.closePath(); break;
-    default: return label(c, k.face, x, y, k.round ? k.w * (k.face.length > 1 ? 0.48 : 0.6) : k.h > 50 ? 28 : k.face.length === 1 ? 30 : 20, color);
+    default: return label(c, k.face, x, y, k.round ? k.w * (k.face.length > 1 ? 0.48 : 0.6) : k.face.length === 1 ? 30 : k.h > 52 && k.face.length < 6 ? 28 : 20, color);
   }
   c.stroke();
 }
@@ -126,7 +151,8 @@ export function draw(c, m, { ink, paper }, lit = () => false, sticks = null) {
     const p = new Path2D(), on = lit(k.act);
     p.roundRect(k.x - k.w / 2 + 1.5, k.y - k.h / 2 + 1.5, k.w - 3, k.h - 3, k.round ? k.w / 2 - 1.5 : k.h > 50 ? 12 : 5);
     shape(p, on);
-    face(c, k, on ? paper : ink);
+    if (k.red && !on) { c.fillStyle = '#e3001b'; c.fill(p); }
+    face(c, k, on || k.red ? paper : ink);
   }
   const at = sticks ?? [m.left, m.right].filter(Boolean).map((p) => ({ ring: p, knob: p }));
   for (const { ring, knob } of at) {

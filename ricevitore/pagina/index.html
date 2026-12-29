@@ -50,6 +50,7 @@ canvas#scena { position: fixed; inset: 0; width: 100%; height: 100%; touch-actio
 #computer { margin: 0 0 10px; }
 #computer:empty { display: none; }
 .b { font: 20px/1 Jersey; min-height: 40px; padding: 0 20px; }
+.riga { display: block; width: 100%; margin: 10px 0 0; padding: 8px; font: 24px/1.2 VT; border: 2px solid var(--ink); border-radius: 0; background: var(--paper); color: var(--ink); outline: none; -webkit-user-select: text; user-select: text; touch-action: auto; }
 .rosso { color: var(--red); }
 #avvio h1 { font: 52px/1 Jersey; margin: 8px 24px 12px; }
 #tacche { display: inline-flex; gap: 3px; padding: 4px; border: 2px solid var(--ink); margin-bottom: 8px; }
@@ -85,6 +86,8 @@ canvas#scena { position: fixed; inset: 0; width: 100%; height: 100%; touch-actio
         <button class="b" id="vibra">Vibrazione</button>
         <button class="b" id="notte">Notte</button>
         <button class="b" id="intero">Schermo intero</button>
+        <button class="b" id="altra-tv" hidden>Cerca un'altra TV</button>
+        <button class="b" id="prova" hidden>Prova del ritardo</button>
       </div>
       <p id="nota"></p>
     </div>

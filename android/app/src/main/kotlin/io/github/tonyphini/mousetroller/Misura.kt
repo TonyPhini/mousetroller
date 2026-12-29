@@ -12,13 +12,12 @@ import kotlin.math.ceil
 /** Una fase della prova: `n` messaggi, uno ogni `ogni` millisecondi. Con `sveglio` in mezzo passano messaggi vuoti. */
 class Fase(val nome: String, val n: Int, val ogni: Double, val sveglio: Boolean = false)
 
-private val DITO = Fase("dito sul trackpad, 120 al secondo", 720, 1000.0 / 120)
+// Il 29/12/2026, sul Tab Active3, un messaggio per ogni posizione del dito ha intasato il Bluetooth: ne passano circa 35 al secondo, e la
+// coda arrivava a 13 secondi. Qui le posizioni raccolte nel frattempo partono insieme, e solo quando il computer ha già risposto.
+val DITO = Fase("dito sul trackpad, 120 posizioni al secondo raggruppate", 720, 1000.0 / 120)
 private val TASTI = Fase("tasti, 5 al secondo", 25, 200.0)
-// Il Bluetooth si addormenta dopo qualche secondo, il Wi-Fi dopo qualche decimo: la pausa è diversa per questo
-val FASI_BLUETOOTH = listOf(DITO, TASTI, Fase("un tasto dopo 8 s di pausa", 4, 8000.0))
-val FASI_WIFI = listOf(DITO, TASTI, Fase("un tasto dopo 2 s di pausa", 5, 2000.0))
-/** Si fa solo se dopo la pausa il Bluetooth risulta lento. */
-val SVEGLIO = listOf(Fase("un tasto dopo 8 s, tenendo sveglio il collegamento", 4, 8000.0, sveglio = true))
+val FASI_BLUETOOTH = listOf(TASTI, Fase("un tasto dopo 8 s, tenendo sveglio il collegamento", 4, 8000.0, sveglio = true))
+val FASI_WIFI = listOf(TASTI, Fase("un tasto dopo 2 s di pausa", 5, 2000.0))
 
 /** Andata e ritorno in millisecondi di ogni messaggio tornato. */
 class Esito(val fase: Fase, val tempi: List<Double>) {
@@ -26,6 +25,8 @@ class Esito(val fase: Fase, val tempi: List<Double>) {
     fun percentile(p: Double) = ordinati.getOrNull(ceil(ordinati.size * p).toInt().coerceAtLeast(1) - 1) ?: Double.NaN
 }
 
+private const val IN_VIAGGIO = 2    // messaggi non ancora tornati, al massimo
+private const val POSIZIONE = 24    // byte di una posizione con due o tre dita
 private const val LUNGO = 48        // quanto un messaggio del trackpad con due o tre dita
 private const val SVEGLIA_MS = 50.0
 
@@ -71,6 +72,50 @@ fun misura(c: Canale, fasi: List<Fase>, racconta: (Fase) -> Unit): List<Esito> {
     }
     lettore.join(1000)
     return synchronized(tempi) { fasi.mapIndexed { i, f -> Esito(f, tempi[i].toList()) } }
+}
+
+/** L'età di ogni posizione del dito quando torna indietro, e quanti messaggi sono serviti. */
+fun misuraDito(c: Canale): Pair<Esito, Int> {
+    val eta = ArrayList<Double>(DITO.n)
+    val liberi = Semaphore(IN_VIAGGIO)
+    val guasto = AtomicReference<IOException>()
+    val lettore = Thread({
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
+        try {
+            while (eta.size < DITO.n) {
+                val b = ByteBuffer.wrap(c.leggi())
+                val ora = System.nanoTime()
+                for (i in 1 until b.capacity() step POSIZIONE) eta += (ora - b.getLong(i)) / 1e6
+                liberi.release()
+            }
+        } catch (e: IOException) {
+            guasto.set(e)
+            liberi.release(1000)
+        }
+    }, "lettore").apply { start() }
+
+    Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
+    val pronte = ArrayList<Long>()
+    var messaggi = 0
+    fun parti() {
+        val b = ByteBuffer.allocate(1 + POSIZIONE * pronte.size).put('P'.code.toByte())
+        pronte.forEachIndexed { i, t -> b.putLong(1 + i * POSIZIONE, t) }
+        c.manda(b.array())
+        pronte.clear()
+        messaggi++
+    }
+    var prossimo = System.nanoTime() + 300_000_000L
+    repeat(DITO.n) {
+        aspettaFino(prossimo)
+        pronte += System.nanoTime()
+        if (liberi.tryAcquire()) parti()
+        prossimo += (DITO.ogni * 1e6).toLong()
+    }
+    if (pronte.isNotEmpty()) { liberi.tryAcquire(5, TimeUnit.SECONDS); parti() }
+    lettore.join(15_000)
+    guasto.get()?.let { throw it }
+    if (lettore.isAlive) throw IOException("si sono perse delle posizioni")
+    return Esito(DITO, eta) to messaggi
 }
 
 private fun aspettaFino(quando: Long) {

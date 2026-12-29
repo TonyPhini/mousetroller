@@ -107,8 +107,9 @@ class ProvaActivity : Activity() {
 
         fun giro(nome: String, c: Canale, scelte: List<Fase>) {
             val racconta = { f: Fase -> mostra("$righe$nome\n  ${f.nome}…", null) }
-            var esiti = misura(c, scelte, racconta)
-            if (scelte === FASI_BLUETOOTH && esiti[2].percentile(.5) > 1.5 * esiti[1].percentile(.5)) esiti = esiti + misura(c, SVEGLIO, racconta)
+            racconta(DITO)
+            val (dito, messaggi) = misuraDito(c)
+            val esiti = listOf(dito) + misura(c, scelte, racconta)
             righe.append("$nome, andata e ritorno in millisecondi\n")
             val fasi = JSONArray()
             for (e in esiti) {
@@ -117,7 +118,7 @@ class ProvaActivity : Activity() {
                     .put("ms", JSONArray(e.tempi.map { n(it).toDouble() })))
             }
             righe.append('\n')
-            dati.getJSONArray("prove").put(JSONObject().put("canale", nome).put("fasi", fasi))
+            dati.getJSONArray("prove").put(JSONObject().put("canale", nome).put("messaggi_dito", messaggi).put("fasi", fasi))
         }
 
         if (soloWifi != null) {

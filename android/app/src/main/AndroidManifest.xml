@@ -3,15 +3,19 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 
     <application
         android:label="MouseTroller"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/MouseTroller"
+        android:usesCleartextTraffic="true"
         android:allowBackup="false">
+        <!-- Traffico in chiaro solo per chiedere alla TV chi è (porta 8001); i comandi passano cifrati -->
         <activity
-            android:name=".ProvaActivity"
+            android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode">
@@ -20,5 +24,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".ProvaActivity" android:exported="false" />
     </application>
 </manifest>
