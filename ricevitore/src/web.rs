@@ -19,6 +19,9 @@ pub enum Net {
     Gone(Conn),
     /// un altro computer ha cambiato indirizzo
     Computers,
+    /// il computer sta cercando dispositivi Bluetooth, e intanto la radio è occupata
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Searching(bool),
 }
 
 /// Coda verso il ciclo principale, che dorme su `poll`: un byte lo sveglia.

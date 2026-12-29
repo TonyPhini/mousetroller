@@ -9,7 +9,7 @@ pub type Conn = u64;
 
 /// Senza pacchetti per questo tempo si rilascia tutto: il telefono ne manda almeno 30 al secondo.
 pub const SILENCE: Duration = Duration::from_millis(400);
-/// Il Bluetooth si ferma anche per qualche decimo; se il telefono se ne va lo dice subito `gone`.
+/// Il Bluetooth si ferma anche per qualche secondo, per esempio se il computer cerca altri dispositivi.
 pub const SLOW_SILENCE: Duration = Duration::from_millis(2500);
 const REPLY_EVERY: Duration = Duration::from_millis(100);
 const MAX_PENDING: usize = 8;
@@ -20,6 +20,8 @@ struct Active {
     heard: Instant,
     replied: Option<Instant>,
     clock: u32,
+    /// collegamento lento e fermo: si è lasciato tutto, ma la sessione resta
+    quiet: bool,
 }
 
 pub struct Sessions {
@@ -37,6 +39,9 @@ pub enum Out {
     Send(Vec<u8>, Conn),
     Connected(Conn),
     Lost,
+    /// La linea è ferma: si rilascia tutto, e se riprende si continua da lì.
+    Quiet,
+    Back,
     Input(Input),
     /// Più comandi insieme, ognuno col suo orologio: vedi `pace`.
     Group(Vec<(u32, Input)>),
@@ -68,13 +73,16 @@ impl Sessions {
                     out.push(Out::Lost);
                 }
                 let channel = self.pending.remove(i).expect("indice appena trovato");
-                self.active = Some(Active { channel, addr: from, heard: now, replied: None, clock: 0 });
+                self.active = Some(Active { channel, addr: from, heard: now, replied: None, clock: 0, quiet: false });
                 out.push(Out::Connected(from));
                 b
             }
         };
         let a = self.active.as_mut().expect("c'è una sessione");
         (a.addr, a.heard) = (from, now);
+        if std::mem::take(&mut a.quiet) {
+            out.push(Out::Back);
+        }
         let read = read_group(&body).or_else(|| read_input(&body).map(|(t, i)| (t, vec![(t, i)])));
         if let Some((clock, group)) = read {
             a.clock = clock;
@@ -114,8 +122,14 @@ impl Sessions {
     }
 
     pub fn tick(&mut self, now: Instant) -> Option<Out> {
-        let a = self.active.as_ref()?;
-        if now - a.heard < if self.slow.contains(&a.addr) { SLOW_SILENCE } else { SILENCE } {
+        let a = self.active.as_mut()?;
+        if self.slow.contains(&a.addr) {
+            // rifare il collegamento ci mette di più che aspettare: se è finito davvero lo dice `gone`
+            let stop = !a.quiet && now - a.heard >= SLOW_SILENCE;
+            a.quiet |= stop;
+            return stop.then_some(Out::Quiet);
+        }
+        if now - a.heard < SILENCE {
             return None;
         }
         self.active = None;
@@ -176,7 +190,10 @@ mod tests {
         for bad in [&[0, 0, 0, 0, 5][..], &[0, 0, 0, 0, 5, 40, 1], &[1, 2]] {
             s.receive(&phone.seal(bad), addr(), t, || unreachable!());
         }
-        assert_eq!((s.tick(t + SILENCE), s.tick(t + SLOW_SILENCE)), (None, Some(Out::Lost)));
+        assert_eq!((s.tick(t + SILENCE), s.tick(t + SLOW_SILENCE), s.tick(t + SLOW_SILENCE * 2)), (None, Some(Out::Quiet), None));
+        let out = s.receive(&phone.seal(&pad()), addr(), t + SLOW_SILENCE * 3, || unreachable!());
+        assert!(matches!(out[..], [Out::Back, Out::Group(_), Out::Send(..)]), "la linea riprende senza rifare il saluto");
+        assert_eq!((s.tick(t + SLOW_SILENCE * 3), s.gone(addr())), (None, Some(Out::Lost)));
     }
 
     #[test]

@@ -39,13 +39,14 @@ f = Finta(); controlla("certificato diverso: avvisa", bool(schermo("Attenzione")
 controlla("e non manda niente", f.quante("COLLEGA") == 0)
 p = schermo("Cerca un.altra TV"); shell(f"input tap {p[0]} {p[1]}") if p else None
 controlla("scelta di nuovo da chi la usa: riparte da capo", f.dice("senza gettone")); f.via()
-shell("pm clear io.github.tonyphini.mousetroller")
+shell("pm clear io.github.tonyphini.mousetroller"); shell("pm grant io.github.tonyphini.mousetroller android.permission.BLUETOOTH_CONNECT")
 f = Finta("--nega"); shell(apri)
 if p := schermo("Chiudi"): shell(f"input tap {p[0]} {p[1]}")
 d = int(re.findall(r"(\d+)", shell("wm density"))[-1]) / 160
 for y in (15, 40, 65):   # la barra del titolo sta sotto la tacca
     shell(f"input tap {round(60 * d)} {round(y * d)}")
     if p := schermo("TV", 3): shell(f"input tap {p[0]} {p[1]}"); break
+if p := schermo("Samsung: usa il Wi-Fi"): shell(f"input tap {p[0]} {p[1]}")
 controlla("permesso negato: lo dice", bool(schermo("Permesso"))); time.sleep(7)
 controlla("e non insiste sulla TV", f.quante("COLLEGA") == 1); f.via()
 sys.exit(male)

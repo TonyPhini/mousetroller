@@ -1,4 +1,4 @@
-# Il programma per il computer, versione 0.9.0
+# Il programma per il computer, versione 0.10.0
 
 > **Con l'app per Android** (solo Linux) non serve il QR: si lancia una volta `./installa_linux.sh`, si abbina il tablet nelle impostazioni del Bluetooth e si apre l'app. Quello che segue vale per la pagina web, che dà gli stessi comandi a iPhone e Mac.
 

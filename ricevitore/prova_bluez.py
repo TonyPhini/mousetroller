@@ -7,7 +7,7 @@ import hashlib, hmac, json, os, socket, struct, subprocess, sys, tempfile, threa
 from base64 import urlsafe_b64decode
 from gi.repository import Gio, GLib
 QUI = os.path.dirname(os.path.abspath(__file__)); male = 0
-XML = """<node><interface name="org.bluez.ProfileManager1"><method name="RegisterProfile"><arg type="o" direction="in"/><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/></method></interface></node>"""
+XML = """<node><interface name="org.bluez.ProfileManager1"><method name="RegisterProfile"><arg type="o" direction="in"/><arg type="s" direction="in"/><arg type="a{sv}" direction="in"/></method></interface><interface name="org.bluez.Adapter1"><property name="Discovering" type="b" access="read"/></interface></node>"""
 arrivata = threading.Event(); dati = {}
 
 
@@ -25,6 +25,8 @@ def manda(s, b): s.sendall(struct.pack(">H", len(b)) + b)
 
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 bus.register_object("/org/bluez", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], registra, None, None)
+cerca = [False]
+bus.register_object("/org/bluez/hci0", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[1], None, lambda *x: GLib.Variant("b", cerca[0]), None)
 Gio.bus_own_name_on_connection(bus, "org.bluez", Gio.BusNameOwnerFlags.NONE, None, None)
 giro = GLib.MainLoop(); threading.Thread(target=giro.run, daemon=True).start(); time.sleep(.3)
 f = tempfile.NamedTemporaryFile("w+")
@@ -47,6 +49,8 @@ try:
         if giro_n == 1: mio.close(); time.sleep(.2)
     manda(mio, b""); mio.sendall(b"\xff\xff"); time.sleep(.2)
     controlla("un messaggio impossibile chiude il canale", mio.recv(10) == b"")
+    cerca[0] = True; time.sleep(2.5); controlla("si accorge che il computer cerca dispositivi", "cerca dispositivi" in open(f.name).read(), open(f.name).read())
+    cerca[0] = False; time.sleep(2.5); controlla("e quando smette", "ricerca di dispositivi finita" in open(f.name).read())
     controlla("e il programma resta acceso", p.poll() is None)
 finally:
     p.terminate()

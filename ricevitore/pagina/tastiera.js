@@ -157,6 +157,8 @@ export class Board {
   caps = false;
   touches = new Map();
   glow = new Map();
+  /** Coi modificatori di quando è stato premuto: Maiusc vale per un tasto e si spegne subito, ma il segno da mostrare è quello scritto. */
+  typed = new Map();
   keys = [];
   box = null;
   lastMod = { bit: 0, at: -1e9 };
@@ -221,6 +223,7 @@ export class Board {
     else {
       for (const o of this.touches.values()) o.used = true;
       const a = this.active;
+      this.typed.set(k.id, a);
       this.mods = 0;
       this.lastMod = { bit: 0, at: -1e9 };   // Maiusc, lettera, Maiusc in fretta non è un doppio tocco
       const fire = () => this.fire(k, a);
@@ -277,7 +280,7 @@ export class Board {
   paint(g, colors, scale) {
     const { box } = this, a = this.active, lit = new Set([...[...this.touches.values()].map((t) => t.k.id), ...this.glow.keys()]);
     // il primo disegno può arrivare prima dei caratteri: quando ci sono si rifà
-    const state = [document.fonts.check('16px VT') && document.fonts.check('16px Jersey'), this.system, this.name, a, this.lock, this.caps, scale, colors.ink, box.x, box.y, box.w, box.h, ...lit].join();
+    const state = [document.fonts.check('16px VT') && document.fonts.check('16px Jersey'), this.system, this.name, a, this.lock, this.caps, scale, colors.ink, box.x, box.y, box.w, box.h, ...[...lit].map((id) => `${id} ${this.typed.get(id)}`)].join();
     // il disegno intero si rifà solo se cambia qualcosa: il trackpad sopra ridisegna a ogni movimento
     if (this.shown !== state) {
       this.sheet ??= document.createElement('canvas');
@@ -286,11 +289,11 @@ export class Board {
       s.setTransform(scale, 0, 0, scale, -box.x * scale, -box.y * scale);
       plate(s, [box.x + 3, box.y + 3, box.w, box.h], this.tall ? 22 : 28, colors.ink, colors.ink);
       plate(s, [box.x, box.y, box.w, box.h], this.tall ? 22 : 28, colors.ink, colors.paper);
-      for (const k of this.keys) if (!k.ghost) this.cap(s, k, lit.has(k.id), a, colors);
+      for (const k of this.keys) if (!k.ghost) this.cap(s, k, lit.has(k.id), lit.has(k.id) ? this.typed.get(k.id) ?? a : a, colors);
       this.shown = state;
     }
     g.drawImage(this.sheet, box.x, box.y, box.w + 4, box.h + 4);
-    for (const id of lit) this.bubble(g, this.key(id), a, colors);
+    for (const id of lit) this.bubble(g, this.key(id), this.typed.get(id) ?? a, colors);
   }
   /** Il dito copre il tasto: il carattere si vede sopra. */
   bubble(g, k, a, { ink, paper }) {
@@ -345,6 +348,8 @@ function text(g, s, x, y, size, color, room = 1e9) {
     icon(g, arrow, left + w + 2 + a / 2, y, color, small ? 1 : 2);
     x = left + w / 2;
   }
+  // l'apostrofo di Jersey è un quadratino e sembra un punto
+  if (word === "'") { const u = size / 10; return g.fillRect(Math.round(x - u / 2), Math.round(y - 3 * u), u, 3 * u); }
   g.fillText(word, x, y + 1);
 }
 

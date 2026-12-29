@@ -10,10 +10,10 @@ prova.extra = { MT_NOME: 'Legion', MT_SISTEMA: 'linux' };
 
 prova(process.env.MT_PORTA ?? '47836', async ({ cdp, js, size, touch, shot, fresh, tap, btn, check, errors, log }) => {
   const calls = [], tell = (id, kind, value = '') => js(`window.daBlu?.(${id}, '${kind}', '${value}')`);
-  let radio = 'acceso', socket = null, sent = 0;
+  let radio = 'acceso', socket = null, sent = 0, still = null;
   prova.called = (payload) => {
     const [what, id, m] = JSON.parse(payload);
-    if (what === 'manda') { sent++; const b = Buffer.from(m, 'base64'), n = Buffer.alloc(2); n.writeUInt16BE(b.length); return socket?.id === id && socket.write(Buffer.concat([n, b])); }
+    if (what === 'manda') { sent++; const b = Buffer.from(m, 'base64'), n = Buffer.alloc(2); n.writeUInt16BE(b.length); const d = Buffer.concat([n, b]); return socket?.id === id && (still ? still.push(d) : socket.write(d)); }
     calls.push(what === 'tv' || what === 'blu' ? `${what} ${id}` : what);
     if (what === 'chiudi' && socket?.id === id) return socket.end();
     if (what !== 'apri') return;
@@ -34,7 +34,7 @@ prova(process.env.MT_PORTA ?? '47836', async ({ cdp, js, size, touch, shot, fres
   const open = async () => { await cdp('Page.reload'); await until(() => js(`document.getElementById('avvio')?.hidden ?? false`)); await wait(200); };
   const linked = () => js(`import('/app.js').then(({ link }) => link.state === 'collegato')`);
   const board = (f) => js(`import('/app.js').then(({ board }) => (${f})(board))`);
-  const at = (id) => board(`(b) => { const k = b.key('${id}'); return [k.x + k.cw / 2, k.y + k.ch / 2]; }`);
+  const at = (id) => board(`(b) => { const k = b.key(${JSON.stringify(id)}); return [k.x + k.cw / 2, k.y + k.ch / 2]; }`);
   const keys = (t) => [...t.matchAll(/Key \{ mods: (\d+), key: (\d+), text: "([^"]*)" \}/g)].map((m) => +m[2] ? `<${m[2]}>` : m[3]).join('');
   const touches = (t) => [...t.matchAll(/Finger \{ id: (\d+), x: (\d+), y: (\d+) \}/g)].map((m) => +m[2]);
   const says = () => js(`document.getElementById('messaggio').hidden ? '' : document.getElementById('m-titolo').textContent`);
@@ -56,6 +56,23 @@ prova(process.env.MT_PORTA ?? '47836', async ({ cdp, js, size, touch, shot, fres
   for (const c of word) { await touch('touchStart', [spots[c]]); await wait(40); await touch('touchEnd', []); await wait(40); }
   let s = keys(await fresh(300));
   check('scrivendo in fretta non si perde niente', s === word, s);
+  const q = await at("'"), sayQ = () => board(`(b) => b.glyph(b.key("'"), b.typed.get("'"))`);
+  await tap(...(await at('shift'))); await wait(60); await touch('touchStart', [q]); await wait(60);
+  check('Maiusc e poi «?»: la bolla mostra «?»', (await sayQ()) === '?', await sayQ()); await shot('8f_punto_interrogativo');
+  await touch('touchEnd', []); await tap(...q); await wait(30);
+  check('senza Maiusc è un apostrofo', (await sayQ()) === "'", await sayQ());
+  s = await fresh(300); check('e così arrivano', /text: "\?"[^]*text: "\\?'"/.test(s), s);
+
+  // la radio si ferma quattro secondi: il collegamento resta, e quello che si è scritto intanto arriva dopo
+  still = []; await tap(...spots.p); await wait(2000);
+  const saysWeak = await js(`import('/app.js').then(({ link }) => link.weak && link.state === 'collegato')`);
+  await shot('8g_linea_ferma'); await tap(...spots.r); await wait(2000);
+  const kept = still; still = null; kept.forEach((d) => socket.write(d));
+  s = await fresh(700);
+  check('linea ferma quattro secondi: lo dice e non cade', saysWeak && /linea ferma/.test(s) && /ripresa/.test(s) && !/scollegato/.test(s) && await linked(), s);
+  check('i tasti scritti intanto arrivano', keys(s) === 'pr', keys(s));
+  check('e l’avviso sparisce', await until(() => js(`import('/app.js').then(({ link }) => !link.weak)`), 1000));
+
   await tap(...(await at('volup')));
   s = await fresh(300);
   check('il volume si preme e si lascia', /keys: 256/.test(s) && /keys: 0/.test(s), s);
@@ -116,10 +133,14 @@ prova(process.env.MT_PORTA ?? '47836', async ({ cdp, js, size, touch, shot, fres
   check('nel menu ci sono tastiera, trackpad, mouse, otto controller, telecomando e TV', list === 'tastiera,trackpad,mouse,ps1,ps2,xbox360,nes,snes,n64,gamecube,switchpro,telecomando,tv', list);
   check('il menu dice a chi è collegato', (await js(`document.getElementById('nota').textContent`)).includes('Legion via Bluetooth'));
   await shot('8c_app_menu');
+  await js(`import('/app.js').then(({ link }) => { link.ricerca = true; })`);
+  await js(`document.getElementById('chiudi').click()`); await tap(60, 15); await wait(200);
+  check('se il computer cerca dispositivi spiega di chiudere quella finestra', (await js(`document.getElementById('nota').textContent`)).includes('Chiudila')); await shot('8h_ricerca');
+  await js(`import('/app.js').then(({ link }) => { link.ricerca = false; })`);
   await fresh();
   await tap(...(await btn('[data-modo="tv"]')));
   await wait(500);
-  check('con la TV il computer si saluta', /telefono scollegato/.test(await fresh()) && calls.includes('tv {"cosa":"ciao"}') && !(await linked()), calls.join(' '));
+  check('con la TV il computer si saluta', /telefono scollegato/.test(await fresh()) && calls.includes('tv {"cosa":"ciao","via":"blu"}') && !(await linked()), calls.join(' '));
   await go('tastiera');
   check('tornando alla tastiera si ricollega e lascia la TV', await until(linked) && calls.includes('tv {"cosa":"basta"}'), calls.join(' '));
   await open();

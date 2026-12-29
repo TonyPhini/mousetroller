@@ -1,6 +1,6 @@
 [package]
 name = "mousetroller"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2021"
 description = "Tablet o telefono come tastiera, touchpad, controller e telecomando del PC: app per Android via Bluetooth, o pagina web servita dal PC"
 

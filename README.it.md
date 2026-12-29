@@ -16,7 +16,7 @@ giochi vedono un touchpad, una tastiera e un controller, non un programma di con
 
 > **A che punto è, dicembre 2026.** Dalla 0.9.0 MouseTroller è un'**app per Android che si collega via Bluetooth**: si
 > abbina il tablet al computer una volta, si apre l'app e si scrive. Niente QR e niente rete. L'app comanda i computer
-> **Linux** e le TV Samsung. La pagina web delle versioni precedenti c'è ancora, per gli iPhone e per il Mac.
+> **Linux** e, anche quello via Bluetooth e senza Wi-Fi, le TV che accettano una tastiera Bluetooth. La pagina web delle versioni precedenti c'è ancora, per gli iPhone e per il Mac.
 
 ## La tastiera
 
@@ -41,7 +41,7 @@ Tasti tondi, disposizione italiana, una tastiera per ogni tipo di computer: lett
   &nbsp;
   <img src="docs/img/remote-night.png" alt="Il telecomando in modo notte, a colori invertiti" width="23%">
   &nbsp;
-  <img src="docs/img/tv.png" alt="Telecomando della TV: accensione, ingresso, frecce, zona per puntare, volume, canali e tasti colorati" width="23%">
+  <img src="docs/img/tv.png" alt="Telecomando della TV: accensione, ingresso, frecce, zona per strisciare, volume, canali e tasti colorati" width="23%">
 </p>
 
 | | Che cosa fa |
@@ -51,18 +51,19 @@ Tasti tondi, disposizione italiana, una tastiera per ogni tipo di computer: lett
 | **Mouse** | Due tasti e una rotella che scorre con l'inerzia |
 | **Controller** | Otto disposizioni. Linux vede un controller Xbox 360, con la vibrazione; sul Mac i tasti diventano tasti della tastiera |
 | **Telecomando** | Frecce, OK, volume e un puntatore che si può muovere col giroscopio |
-| **Telecomando della TV** | Solo nell'app. Trova una TV Samsung sul Wi-Fi e la comanda direttamente, senza il computer: tasti, numeri, app della TV, testo, puntatore |
+| **Telecomando della TV** | Solo nell'app, senza il computer. Via Bluetooth, senza Wi-Fi: Samsung, Google TV, Android TV, Fire TV, LG, Apple TV e altre che accettano una tastiera Bluetooth. Per le Samsung c'è anche la strada del Wi-Fi, che aggiunge il puntatore e l'elenco delle app |
 | **Due computer** | Solo nella pagina web. Due tasti sopra la tastiera passano dall'uno all'altro |
 
 ## Che cosa funziona e che cosa no, per ora
 
 | | Stato |
 |---|---|
-| App per Android via Bluetooth, con un computer Linux (0.9.0) | Nuova. Provata nell'emulatore su un collegamento simulato, lento come quello vero, e con BlueZ su Pop!_OS; non ancora usata su un tablet vero |
+| App per Android via Bluetooth, con un computer Linux (0.9.0) | Nuova. Provata nell'emulatore su un collegamento simulato, lento come quello vero, e con BlueZ su Pop!_OS; collegata una volta da un Galaxy Tab Active3 vero |
 | Ritardo | Su un Galaxy Tab Active3 un tasto ci mette 55 ms fra andata e ritorno (misurato con la 0.7.0). Il Bluetooth porta solo 35 messaggi al secondo circa, quindi l'app raggruppa le posizioni delle dita e il computer le esegue al loro passo |
 | App per Android con un Mac o con Windows | Non ancora. Per il Mac c'è la pagina web |
 | Pagina web | Funziona con Linux (Pop!_OS, COSMIC) e macOS. Controllata con prove automatiche e dita simulate; non ancora usata tutti i giorni su un telefono vero |
-| Telecomando della TV nell'app | Provato nell'emulatore di Android con una TV simulata, non ancora con una vera. Per le TV Samsung che si comandano in rete, all'incirca dal 2016 in poi |
+| Telecomando della TV via Bluetooth (0.10.0) | Nuovo. Ogni tasto è provato nell'emulatore di Android con una TV simulata che si abbina via Bluetooth; non ancora con una TV vera. I codici vengono dalla [tabella di Samsung](https://developer.samsung.com/smarttv/develop/faq/user-interaction.html) e dalle [prove su apparecchi veri di Unfolded Circle](https://unfoldedcircle.github.io/core-api/print.html). Fire TV e le altre marche usano i codici standard: possono mancare dei tasti |
+| Telecomando della TV via Wi-Fi | Solo Samsung, all'incirca dal 2016 in poi. Provato con una TV simulata |
 
 ## Per provarlo
 
@@ -78,7 +79,15 @@ Anche il programma sul computer dev'essere la versione 0.9.0 o più nuova.
 
 ### App per Android: telecomando della TV
 
-Accendere la TV, collegare il tablet alla stessa rete Wi-Fi e scegliere **TV** dal menu. La prima volta la TV chiede il permesso: scegliere **Consenti**.
+Il Wi-Fi non serve: per la TV il tablet è una tastiera Bluetooth.
+
+1. Scegliere **TV** dal menu, poi **Abbina una TV** e la marca. Android chiede se il tablet può farsi trovare: **Consenti**.
+2. Sulla TV, col suo telecomando, aprire la voce per aggiungere una tastiera Bluetooth e scegliere il tablet. L'app dice dove si trova per ogni marca; su una Samsung del 2017 è Impostazioni → Generali → Gestione dispositivi esterni → Gestione tastiera → Aggiungi tastiera Bluetooth.
+3. Si fa una volta per TV. L'app si ricorda di tutte e si collega a quella accesa.
+
+Che cosa non può fare: accendere le TV che da spente spengono anche il Bluetooth (molte Samsung), mostrare un puntatore, e comandare le TV senza Bluetooth, che vogliono un telecomando a infrarossi.
+
+Con una TV Samsung sulla stessa rete Wi-Fi si può scegliere **TV Samsung: passa al Wi-Fi** nel menu e poi **Consenti** sulla TV.
 L'app ricorda il certificato della TV e, se cambia, non si collega.
 
 ### La pagina web, senza l'app
@@ -110,7 +119,7 @@ cd android
 |---|---|
 | `ricevitore/` | Il programma per il computer, in Rust, con dentro la pagina web |
 | `android/` | L'app per Android, in Kotlin |
-| `android/prove/` | Prove nell'emulatore, con un collegamento al computer e una TV Samsung simulati |
+| `android/prove/` | Prove nell'emulatore, con un collegamento al computer e delle TV simulate, via Bluetooth e in Wi-Fi |
 
 Segnalazioni e contributi sono benvenuti, in italiano o in inglese.
 

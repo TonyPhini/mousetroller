@@ -3,7 +3,7 @@ import { BIT, KEY, MODELS, REMOTE, TV, TV_NUMERI, draw, inks } from '/modelli.js
 import { Blu, Gruppi } from '/blu.js';
 import { Board, CMD, K, RED, pix, pixClip, plate, thumbBoard, thumbMouse } from '/tastiera.js';
 
-const VERSIONE = '0.9.0';   // uguale a quella di Cargo.toml (c'è un test)
+const VERSIONE = '0.10.0';   // uguale a quella di Cargo.toml (c'è un test)
 const $ = (id) => document.getElementById(id);
 const store = {
   get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
@@ -109,7 +109,7 @@ function learn(list) {
 
 // ---------------------------------------------------------------- collegamento
 
-export const link = { state: 'cerco', name: '', delay: null, ws: null, tries: [], channel: null, body: null, sentAt: 0, heard: 0, opened: 0, delays: [], warned: false, gruppi: null, blu: 'cerco', again: 0 };
+export const link = { state: 'cerco', name: '', delay: null, ws: null, tries: [], channel: null, body: null, sentAt: 0, heard: 0, opened: 0, delays: [], warned: false, gruppi: null, blu: 'cerco', again: 0, ricerca: false, weak: false };
 const clock = () => Math.round(performance.now() * 1000) >>> 0;
 
 /** Si provano insieme tutti gli indirizzi del computer scelto: resta il primo che risponde con la chiave giusta. */
@@ -156,7 +156,11 @@ function attempt(ws, key) {
       return;
     }
     const b = link.channel.open(p);
-    if (b?.[0] === 0x7b && b.length !== 8) try { return learn(JSON.parse(new TextDecoder().decode(b)).computer); } catch { return; }
+    if (b?.[0] === 0x7b && b.length !== 8) try {
+      const news = JSON.parse(new TextDecoder().decode(b));
+      if ('ricerca' in news) { link.ricerca = news.ricerca; return dirty(); }
+      return learn(news.computer);
+    } catch { return; }
     if (b?.length !== 8) return;
     link.heard = performance.now();
     const v = new DataView(b.buffer);
@@ -194,7 +198,7 @@ function refused() {
 
 function drop() {
   const { ws, tries } = link;
-  Object.assign(link, { ws: null, tries: [], channel: null, gruppi: null, state: 'cerco', delay: null });
+  Object.assign(link, { ws: null, tries: [], channel: null, gruppi: null, state: 'cerco', delay: null, ricerca: false, weak: false });
   ws?.close();
   tries.forEach((o) => o.close());
   rumble(0);
@@ -223,7 +227,9 @@ setInterval(() => {
     return;
   }
   if (!link.ws) return;
-  if (now - link.heard > (ponte ? 3000 : 1500)) return drop();
+  // via Bluetooth la radio può fermarsi per qualche secondo: si aspetta, e se il collegamento è finito lo dice Android
+  if (now - link.heard > (ponte ? 15000 : 1500)) return drop();
+  if (ponte && link.weak !== now - link.heard > 1500) { link.weak = !link.weak; dirty(); }
   // via Bluetooth venti battiti al secondo tengono sveglia la radio: senza, il primo tasto dopo una pausa ci mette 0,4 s
   if (link.gruppi) { if (!link.gruppi.busy && now - link.sentAt > (now - link.used > 120000 ? 1000 : 45)) transmit(); return; }
   if (now - link.sentAt > 28 && link.ws.bufferedAmount < 4096) transmit();
@@ -332,8 +338,8 @@ function paint() {
 const put = (s, x, y, size, color, align = 'center', font = 'Jersey') => {
   g.font = `${size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.textBaseline = 'middle'; g.fillText(s, x, y);
 };
-const status = () => surface.status?.() ?? (link.state === 'collegato' ? `${link.name}${link.delay === null ? '' : `  ${Math.round(link.delay)} ms`}` : ponte && BLU_DICE[link.blu] || `cerco ${pc?.nome || 'il PC'}…`);
-const statusColor = () => ((surface.status ? tv.stato === 'collegata' : link.state === 'collegato' && !link.name.includes('permesso')) ? colors.ink : '#e3001b');
+const status = () => surface.status?.() ?? (link.weak ? 'linea ferma, aspetto…' : link.ricerca ? `chiudi il Bluetooth su ${link.name}` : link.state === 'collegato' ? `${link.name}${link.delay === null ? '' : `  ${Math.round(link.delay)} ms`}` : ponte && BLU_DICE[link.blu] || `cerco ${pc?.nome || 'il PC'}…`);
+const statusColor = () => ((surface.status ? tv.stato === 'collegata' : link.state === 'collegato' && !link.weak && !link.ricerca && !link.name.includes('permesso')) ? colors.ink : '#e3001b');
 
 /** Finestrella in alto al centro: nome, stato e porta del menu. */
 function tab(title, cx, y = 8, w = 210) {
@@ -728,7 +734,7 @@ class Trackpad {
     const bar = switches().filter((b) => b.bar);
     let st = status(), avail = view.w - safe.left - safe.right - 324 - bar.reduce((s, b) => s + b.w + 6, 0);
     g.font = '19px VT';
-    if (g.measureText(st).width > avail && link.state === 'collegato') st = link.name;   // in piedi il ritardo non ci sta
+    if (g.measureText(st).width > avail && link.state === 'collegato' && !link.weak && !link.ricerca) st = link.name;   // in piedi il ritardo non ci sta
     if (avail > 40 && g.measureText(st).width > avail) {
       while (st.length > 4 && g.measureText(st + '…').width > avail) st = st.slice(0, -1);
       st += '…';
@@ -997,8 +1003,9 @@ class Remote extends Surface {
     g.strokeStyle = ink; g.lineWidth = 3; g.strokeRect(x, y, z.w, z.h);
     const gyro = this.gyro === 'acceso';
     g.fillStyle = on ? ink : paper; g.fillRect(-118, l, 236, 56);
-    put('PUNTA', 0, l + 18, 34, on ? paper : ink);
-    put(gyro ? 'tieni premuto e muovi il telefono' : z.hint, 0, l + 44, 18, on ? paper : ink, 'center', 'VT');
+    put(this.swipes ? 'FRECCE' : 'PUNTA', 0, l + 18, 34, on ? paper : ink);
+    put(gyro ? 'tieni premuto e muovi il telefono' : this.swipes ? 'striscia · tocca per OK' : z.hint, 0, l + 44, 18, on ? paper : ink, 'center', 'VT');
+    if (this.swipes) return;
     g.fillStyle = gyro ? ink : paper; g.beginPath(); g.roundRect(-100, s, 200, 36, 5); g.fill(); g.stroke();
     put(gyro ? 'GIROSCOPIO ACCESO' : 'ACCENDI GIROSCOPIO', 0, s + 18, 20, gyro ? paper : ink);
   }
@@ -1006,14 +1013,21 @@ class Remote extends Surface {
 
 // ---------------------------------------------------------------- telecomando della TV (solo nell'app: un browser non può parlare con la TV)
 
-const tv = { stato: 'cerco', nome: '' };
+const tv = { stato: 'cerco', nome: '', io: '', manca: false };
+/** «blu»: per la TV il tablet è una tastiera Bluetooth, non serve la rete. «wifi»: più cose (puntatore, elenco delle app, accensione), ma sulla stessa rete. */
+const tvVia = () => store.get('tv-via', 'blu');
+function setTvVia(v) { store.set('tv-via', v); Object.assign(tv, { stato: 'cerco', nome: '' }); surface.reset(); chiedi('ciao', { via: v }); dirty(); }
 const chiedi = (cosa, altro) => ponte.tv(JSON.stringify({ cosa, ...altro }));
-const TV_DICE = { cerco: 'cerco la TV…', permesso: 'sulla TV: «Consenti»', spenta: 'TV spenta o fuori rete', accendo: 'accendo la TV…', nessuna: 'nessuna TV trovata', rete: 'manca il Wi-Fi', negata: 'manca il permesso', cambiata: 'non è la TV di prima', scegli: 'quale TV?' };
+const TV_DICE = { cerco: 'cerco la TV…', permesso: 'sulla TV: «Consenti»', spenta: 'TV spenta o fuori rete', accendo: 'accendo la TV…', nessuna: 'nessuna TV trovata', rete: 'manca il Wi-Fi', negata: 'manca il permesso', cambiata: 'non è la TV di prima', scegli: 'quale TV?',
+  abbina: 'TV da abbinare', attesa: 'aspetto la TV…', 'blu-permesso': 'manca il permesso', 'blu-spento': 'Bluetooth spento', 'blu-occupato': 'Bluetooth occupato', 'blu-no': 'non si può via Bluetooth' };
 const REPEAT = new Set(['up', 'down', 'left', 'right', 'volup', 'voldown', 'chup', 'chdown']);
 
 class TvRemote extends Remote {
   constructor() { super(TV); this.sent = 0; }
-  status() { return tv.stato === 'collegata' ? tv.nome : TV_DICE[tv.stato] ?? tv.stato; }
+  status() { return tv.manca ? 'tasto che la TV non ha' : tv.stato === 'collegata' ? tv.nome : tv.stato === 'spenta' && this.swipes ? 'TV spenta o lontana' : TV_DICE[tv.stato] ?? tv.stato; }
+  /** Una tastiera non ha il puntatore: la zona fa da frecce. */
+  get swipes() { return tvVia() === 'blu'; }
+  isSwitch(p) { return !this.swipes && super.isSwitch(p); }
   /** Una direzione sola: in diagonale la TV riceverebbe due frecce. */
   arrows(p) {
     const dx = p.x - this.m.dpad[0], dy = p.y - this.m.dpad[1];
@@ -1029,7 +1043,7 @@ class TvRemote extends Remote {
   }
   press(a) {
     const key = { up: 'KEY_UP', down: 'KEY_DOWN', left: 'KEY_LEFT', right: 'KEY_RIGHT' }[a] ?? this.m.keys.find((k) => k.act === a)?.tv;
-    if (!key) return this.later = a;   // apre qualcosa: si fa al rilascio, altrimenti il dito preme anche quello che compare sotto
+    if (!key || this.swipes && tv.stato !== 'collegata') return this.later = a;   // apre qualcosa: si fa al rilascio, altrimenti il dito preme anche quello che compare sotto
     chiedi('tasto', { tasto: key });
     if (!REPEAT.has(a)) return;
     clearTimeout(this.timer);
@@ -1045,7 +1059,7 @@ class TvRemote extends Remote {
   }
   up(id) {
     const t = this.touches.get(id);
-    if (t?.point && performance.now() - t.since < 250 && near(t.p, t.from.x, t.from.y) < 8) { chiedi('clic'); tick(); }
+    if (t?.point && performance.now() - t.since < 250 && near(t.p, t.from.x, t.from.y) < 8) { if (this.swipes) chiedi('tasto', { tasto: 'KEY_ENTER' }); else chiedi('clic'); tick(); }
     super.up(id);
   }
   reset() { this.later = null; super.reset(); }
@@ -1054,13 +1068,21 @@ class TvRemote extends Remote {
     super.released();
     const a = this.later;
     this.later = null;
+    if (a && a !== 'pagina' && tv.stato !== 'collegata' && this.swipes) { if (tv.stato !== 'cerco') tvHelp(); return; }
     if (a === 'power') chiedi('accendi');
     if (a === 'pagina') { this.m = this.m === TV ? TV_NUMERI : TV; dirty(); }
-    if (a === 'app') { if (tv.stato === 'collegata') chiedi('elenco'); else tvHelp(); }
+    if (a === 'app') { if (tv.stato !== 'collegata') tvHelp(); else if (this.swipes) message('App della TV', 'Via Bluetooth la TV non dà l’elenco delle app. Premi HOME e scegli con le frecce; con SCRIVI puoi cercare dentro un’app.', [['Chiudi', null]]); else chiedi('elenco'); }
     if (a === 'scrivi') { if (tv.stato === 'collegata') tvWrite(); else tvHelp(); }
   }
   /** Lo spostamento parte al massimo trenta volte al secondo: di più la TV lo accoda. */
   flush() {
+    if (this.swipes) {   // una freccia ogni centimetro scarso di dito
+      const i = Math.abs(this.carry[0]) > Math.abs(this.carry[1]) ? 0 : 1, v = this.carry[i];
+      if (Math.abs(v) < 110) return;
+      this.carry = [0, 0];
+      chiedi('tasto', { tasto: [['KEY_LEFT', 'KEY_RIGHT'], ['KEY_UP', 'KEY_DOWN']][i][+(v > 0)] });
+      return tick();
+    }
     const [x, y] = this.carry.map((v) => clamp(Math.trunc(v), -2000, 2000));
     if (!x && !y) return;
     const left = 33 - (performance.now() - this.sent);
@@ -1074,30 +1096,60 @@ class TvRemote extends Remote {
 /** Che cosa fare quando la TV non è collegata. */
 function tvHelp() {
   const again = ['Riprova', () => chiedi('riprova')], other = ['Cerca un’altra TV', () => chiedi('cerca')], no = ['Chiudi', null];
+  const wifi = ['Samsung: usa il Wi-Fi', () => setTvVia('wifi')], blu = ['Usa il Bluetooth', () => setTvVia('blu')], pair = ['Abbina una TV', () => tvBrand(tvPair)];
+  if (tvVia() === 'blu') return message(...({
+    abbina: ['Abbina la TV', 'Si fa una volta sola e non serve il Wi-Fi: per la TV il tablet è una tastiera Bluetooth. Va con le TV che accettano una tastiera Bluetooth: Samsung, Google TV, Android TV, Fire TV, LG, Apple TV e altre.', [pair, wifi, no]],
+    attesa: ['Abbina la TV', 'La TV non si è ancora collegata.', [pair, ['Chiama quelle già abbinate', () => chiedi('riprova')], no]],
+    'blu-permesso': ['Permesso', 'Per parlare con la TV l’app ha bisogno del permesso «Dispositivi nelle vicinanze».', [['Dai il permesso', () => ponte.blu('permesso')], no]],
+    'blu-spento': ['Bluetooth spento', 'Accendi il Bluetooth: il telecomando della TV passa da lì.', [['Apri il Bluetooth', () => ponte.blu('impostazioni')], no]],
+    'blu-occupato': ['Bluetooth', 'Un’altra app sta già facendo da tastiera Bluetooth: chiudila e riprova.', [again, no]],
+    'blu-no': ['Bluetooth', 'Questo dispositivo non può fare da tastiera Bluetooth. Per le TV Samsung resta il Wi-Fi.', [wifi, no]],
+    cerco: ['TV', 'Sto chiamando la TV: ci può mettere qualche secondo.', [no]],
+  }[tv.stato] ?? ['TV', 'Nessuna delle TV abbinate risponde. Molte, da spente, spengono anche il Bluetooth: accendila col suo telecomando e il tablet si ricollega da solo.', [again, pair, wifi, no]]));
   const text = {
-    nessuna: ['Nessuna TV', 'Accendi la TV e controlla che sia sulla stessa rete Wi-Fi del tablet. Funziona con le TV Samsung in rete, dal 2016 in poi.', [other, no]],
+    nessuna: ['Nessuna TV', 'Accendi la TV e controlla che sia sulla stessa rete Wi-Fi del tablet. Funziona con le TV Samsung in rete, dal 2016 in poi.', [other, blu, no]],
     negata: ['Permesso', 'La TV non ha dato il permesso. Tocca Riprova e poi, sulla TV, scegli «Consenti». Se la domanda non compare: Impostazioni della TV → Generali → Gestione dispositivi esterni → Gestione connessione dispositivi.', [again, no]],
     cambiata: ['Attenzione', 'A quell’indirizzo risponde una TV con un certificato diverso da quello di prima. Può succedere dopo un aggiornamento o un ripristino. Se la TV è la tua, cercala di nuovo.', [other, no]],
-    rete: ['Wi-Fi', 'Il telecomando della TV passa dal Wi-Fi di casa: collega il tablet alla stessa rete della TV.', [again, no]],
+    rete: ['Wi-Fi', 'Il tablet non è in Wi-Fi: collegalo alla stessa rete della TV, oppure usa il Bluetooth.', [blu, again, no]],
     permesso: ['Permesso', 'Sulla TV è comparsa una domanda: scegli «Consenti» col suo telecomando. Serve una volta sola.', [no]],
-  }[tv.stato] ?? ['TV', 'La TV non risponde. Prova con ACCESO, oppure accendila col suo telecomando.', [again, other, no]];
+  }[tv.stato] ?? ['TV', 'La TV non risponde. Prova con ACCESO, oppure accendila col suo telecomando.', [again, other, blu, no]];
   message(...text);
+}
+const TV_MARCHE = { samsung: 'Samsung', google: 'Google TV · Android TV', fire: 'Fire TV', lg: 'LG', apple: 'Apple TV', altra: 'Un’altra' };
+const TV_DOVE = {
+  samsung: 'Impostazioni → Generali → Gestione dispositivi esterni → Gestione tastiera (o Gestione dispositivi di input) → Aggiungi tastiera Bluetooth. Sui modelli nuovi: Impostazioni → Connessione',
+  google: 'Impostazioni → Telecomandi e accessori → Abbina un accessorio',
+  fire: 'Impostazioni → Telecomandi e dispositivi Bluetooth → Altri dispositivi Bluetooth → Aggiungi',
+  lg: 'Impostazioni → Generali → Dispositivi → la voce per collegare una tastiera o un dispositivo Bluetooth (cambia con l’anno)',
+  apple: 'Impostazioni → Telecomandi e dispositivi → Bluetooth',
+  altra: 'nelle Impostazioni cerca la voce per aggiungere una tastiera o un accessorio Bluetooth. Se non c’è, la TV si comanda solo a infrarossi e il tablet non li ha',
+};
+const tvBrand = (then) => message('Che TV è?', 'Ogni marca capisce tasti diversi.', [...Object.entries(TV_MARCHE).map(([id, name]) => [name, () => then(id)]), ['Chiudi', null]]);
+function tvPair(marca) {
+  chiedi('abbina', { marca });
+  ponte.blu('visibile');
+  message('Adesso sulla TV', `1. Qui rispondi «Consenti».\n2. Col telecomando della TV: ${TV_DOVE[marca]}.\n3. Scegli «${tv.io || 'questo tablet'}» e accetta su tutti e due.\n\nNon compare? Fatti trovare di nuovo, oppure apri il Bluetooth qui, tocca il nome della TV e torna nell’app.`,
+    [['Fatti trovare di nuovo', () => tvPair(marca)], ['Apri il Bluetooth', () => ponte.blu('impostazioni')], ['Chiudi', null]]);
 }
 function tvWrite() {
   const box = document.createElement('input');
-  box.className = 'riga'; box.autocomplete = 'off'; box.enterKeyHint = 'send';
+  box.className = 'riga'; box.enterKeyHint = 'send'; box.spellcheck = false;
+  // potrebbe essere una password: niente maiuscole, correzioni o suggerimenti messi dalla tastiera
+  for (const [k, v] of [['autocapitalize', 'none'], ['autocorrect', 'off'], ['autocomplete', 'off']]) box.setAttribute(k, v);
   const go = () => { if (box.value) chiedi('scrivi', { testo: box.value }); };
-  message('Scrivi sulla TV', 'Prima scegli sulla TV la casella dove scrivere. Il testo sostituisce quello che c’è.', [['Manda', go], ['Chiudi', null]]);
+  message('Scrivi sulla TV', tvVia() === 'blu' ? 'Prima scegli sulla TV la casella dove scrivere. Se segni come @ escono sbagliati, metti la tastiera della TV in inglese (US).' : 'Prima scegli sulla TV la casella dove scrivere. Il testo sostituisce quello che c’è.', [['Manda', go], ['Chiudi', null]]);
   $('m-testo').append(box);
   box.onkeydown = (e) => { if (e.key === 'Enter') { go(); $('messaggio').hidden = true; } };
   box.focus();
 }
 window.daPonte = (m) => {
+  if (m.manca) { tv.manca = true; clearTimeout(tv.timer); tv.timer = setTimeout(() => { tv.manca = false; dirty(); }, 1500); dirty(); }
   if (m.stato) {
     const before = tv.stato;
-    Object.assign(tv, { stato: m.stato, nome: m.nome || 'TV' });
+    if (m.via !== tvVia()) return;   // una risposta in ritardo dell'altra strada
+    Object.assign(tv, { stato: m.stato, nome: (m.nome || 'TV').replace(/^\[TV\] /, ''), io: m.io ?? '' });
     if (before !== m.stato && prefs.mode === TV.id) {
-      if (m.stato === 'collegata') { $('messaggio').hidden = true; tick(true); } else if (['nessuna', 'negata', 'cambiata'].includes(m.stato)) tvHelp();
+      if (m.stato === 'collegata') { $('messaggio').hidden = true; syncKeyboard(); tick(true); } else if (['nessuna', 'negata', 'cambiata', 'abbina', 'blu-permesso', 'blu-spento', 'blu-occupato', 'blu-no'].includes(m.stato) && $('messaggio').hidden) tvHelp();
     }
     dirty();
   }
@@ -1134,7 +1186,7 @@ export function setMode(id) {
   store.set('modo', ponte && board.open ? 'tastiera' : id);
   if (ponte) {
     link.used = performance.now();
-    if (id === TV.id) { if (link.ws) { transmit(new Uint8Array([0])); drop(); } chiedi('ciao'); }
+    if (id === TV.id) { if (link.ws) { transmit(new Uint8Array([0])); drop(); } chiedi('ciao', { via: tvVia() }); }
     else { if (before === TV.id) chiedi('basta'); connect(); }
   }
   if (!['trackpad', 'mouse', REMOTE.id, TV.id].includes(id)) store.set('ultimo', id);
@@ -1187,8 +1239,12 @@ function openMenu(quick) {
   $('notte').classList.toggle('si', prefs.notte);
   $('intero').hidden = !!ponte || !document.documentElement.requestFullscreen || !!document.fullscreenElement;
   const toTv = prefs.mode === TV.id;
-  $('nota').textContent = ponte ? (toTv ? '' : link.state === 'collegato' ? `Collegato a ${link.name} via Bluetooth.` : `Computer: ${status()}`) : navigator.standalone === false ? 'Per averla a tutto schermo: Condividi → Aggiungi alla schermata Home.' : '';
-  $('altra-tv').hidden = !ponte || !toTv;
+  $('nota').textContent = ponte ? (toTv ? '' : link.ricerca ? `Su ${link.name} è aperta la finestra del Bluetooth: cerca dispositivi di continuo e rallenta il collegamento. Chiudila.` : link.state === 'collegato' ? `Collegato a ${link.name} via Bluetooth.` : `Computer: ${status()}`) : navigator.standalone === false ? 'Per averla a tutto schermo: Condividi → Aggiungi alla schermata Home.' : '';
+  const byBlu = tvVia() === 'blu';
+  $('altra-tv').hidden = $('tv-via').hidden = !ponte || !toTv;
+  $('altra-tv').textContent = byBlu ? 'Abbina una TV' : 'Cerca un’altra TV';
+  $('tv-via').textContent = byBlu ? 'TV Samsung: passa al Wi-Fi' : 'TV: passa al Bluetooth';
+  $('tv-tipo').hidden = !ponte || !toTv || !byBlu || tv.stato !== 'collegata';
   $('collega').hidden = !ponte || toTv || link.state === 'collegato';
   $('menu').hidden = false;
   syncKeyboard();
@@ -1199,7 +1255,9 @@ function night() { prefs.notte = !prefs.notte; store.set('notte', prefs.notte ? 
 $('notte').onclick = () => { night(); openMenu(); };
 $('intero').onclick = () => { document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); $('menu').hidden = true; };
 
-$('altra-tv').onclick = () => { $('menu').hidden = true; chiedi('cerca'); };
+$('altra-tv').onclick = () => { $('menu').hidden = true; if (tvVia() === 'blu') tvBrand(tvPair); else chiedi('cerca'); };
+$('tv-tipo').onclick = () => { $('menu').hidden = true; tvBrand((marca) => chiedi('tipo', { marca })); };
+$('tv-via').onclick = () => { $('menu').hidden = true; setTvVia(tvVia() === 'blu' ? 'wifi' : 'blu'); };
 $('collega').onclick = () => { $('menu').hidden = true; bluHelp(); };
 
 function message(title, body, buttons) {

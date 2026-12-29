@@ -12,5 +12,7 @@ node prova_computer.mjs > "$T/5_computer" 2>&1 & E=$!
 node prova_app.mjs > "$T/6_app" 2>&1 & G=$!
 bad=0
 wait $A || bad=1; wait $B || bad=1; wait $C || bad=1; wait $D || bad=1; wait $E || bad=1; wait $G || bad=1
+# da sola: apre quattro browser, e la prova dell'app misura i ritardi
+node prova_tutti_i_tasti.mjs > "$T/7_tutti_i_tasti" 2>&1 || bad=1
 for f in "$T"/*; do echo "== ${f##*_}"; grep -v '^ok ' "$f" | cut -c1-900; done
 exit $bad

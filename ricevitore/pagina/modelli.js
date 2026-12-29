@@ -78,7 +78,7 @@ export const TV = { ...tvBody,
 };
 /** La stessa coi numeri al posto della zona che punta. */
 export const TV_NUMERI = { ...tvBody,
-  keys: [...top3('PUNTA'),
+  keys: [...top3('TASTI'),
     ...[[1, 2, 3], [4, 5, 6], [7, 8, 9]].flatMap((r, i) => row(428 + 72 * i, 96, 64, ...r.map((n) => ['n' + n, String(n), 'KEY_' + n]))),
     ...row(644, 96, 64, ['dash', '−', 'KEY_PLUS100'], ['n0', '0', 'KEY_0'], ['prech', 'ULTIMO', 'KEY_PRECH']),
     ...row(716, 70, 46, ['voldown', 'VOL −', 'KEY_VOLDOWN'], ['volup', 'VOL +', 'KEY_VOLUP'], ['chdown', 'CAN −', 'KEY_CHDOWN'], ['chup', 'CAN +', 'KEY_CHUP']),

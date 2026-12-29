@@ -21,6 +21,11 @@ const SERVICE: &str = "6d6f7573-6574-726f-6c6c-657200000002";
 const CHANNEL: u16 = 23;
 const MAX_MESSAGE: usize = 1024;
 
+/// Per l'app: di solito è rimasta aperta la finestra del Bluetooth, quella usata per abbinare.
+pub fn search_message(on: bool) -> &'static [u8] {
+    if on { b"{\"ricerca\":true}" } else { b"{\"ricerca\":false}" }
+}
+
 #[derive(Clone)]
 pub struct Door {
     key: Key,
@@ -151,9 +156,20 @@ fn register(door: &Door) -> zbus::Result<()> {
         let r = bus.call_method(Some("org.freedesktop.DBus"), "/org/freedesktop/DBus", Some("org.freedesktop.DBus"), "GetNameOwner", &"org.bluez")?;
         r.body().deserialize()
     };
-    let first = owner()?;
+    let searching = || {
+        (0..2).any(|n| {
+            let r = bus.call_method(Some("org.bluez"), format!("/org/bluez/hci{n}").as_str(), Some("org.freedesktop.DBus.Properties"), "Get", &("org.bluez.Adapter1", "Discovering"));
+            r.ok().and_then(|m| m.body().deserialize::<OwnedValue>().ok()).is_some_and(|v| matches!(*v, Value::Bool(true)))
+        })
+    };
+    let (first, mut told) = (owner()?, false);
     while owner().is_ok_and(|o| o == first) {
-        std::thread::sleep(Duration::from_secs(5));
+        let on = searching();
+        if on != told {
+            told = on;
+            door.inbox.lock().expect("coda").push(Net::Searching(on));
+        }
+        std::thread::sleep(Duration::from_secs(2));
     }
     Ok(())
 }

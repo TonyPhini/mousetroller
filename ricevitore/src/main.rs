@@ -375,6 +375,7 @@ fn serve(fake: bool, show: bool) -> Res<()> {
     let mut sessions = Sessions::new(key, name);
     let mut output = Output { fake, ..Default::default() };
     let mut pace = pace::Pace::default();
+    let mut searching = false;
     let mut phones: HashMap<u64, std::sync::mpsc::Sender<Vec<u8>>> = HashMap::new();
     let mut idle_since = Some(Instant::now());
     if show {
@@ -427,6 +428,11 @@ fn serve(fake: bool, show: bool) -> Res<()> {
                     phones.remove(&id);
                     todo.extend(sessions.gone(id));
                 }
+                Net::Searching(on) => {
+                    searching = on;
+                    println!("{}", if on { "il computer cerca dispositivi Bluetooth: intanto il collegamento rallenta" } else { "ricerca di dispositivi finita" });
+                    todo.extend(sessions.tell(bluetooth::search_message(on)));
+                }
                 Net::Computers => todo.extend(sessions.tell(&computer::message(&key, &computers.lock().expect("elenco")))),
             }
         }
@@ -443,23 +449,33 @@ fn serve(fake: bool, show: bool) -> Res<()> {
                         let _ = t.send(p);
                     }
                 }
-                Out::Connected(_) => {
-                    println!("telefono collegato");
+                Out::Back => println!("la linea è ripresa"),
+                Out::Connected(id) => {
+                    println!("telefono collegato{}", if sessions.slow.contains(&id) { " via Bluetooth" } else { "" });
                     idle_since = None;
                     awake.store(true, Ordering::Relaxed);
-                    let m = sessions.tell(&computer::message(&key, &computers.lock().expect("elenco")));
-                    if let Some(Out::Send(p, to)) = m {
-                        if let Some(t) = phones.get(&to) {
-                            let _ = t.send(p);
+                    let mut news = vec![computer::message(&key, &computers.lock().expect("elenco"))];
+                    if searching && sessions.slow.contains(&id) {
+                        news.push(bluetooth::search_message(true).to_vec());
+                    }
+                    for m in news {
+                        if let Some(Out::Send(p, to)) = sessions.tell(&m) {
+                            if let Some(t) = phones.get(&to) {
+                                let _ = t.send(p);
+                            }
                         }
                     }
                 }
-                Out::Lost => {
+                Out::Lost | Out::Quiet => {
                     for i in pace.finish() {
                         output.release(Some(&i), now)?;
                         output.apply(&i, now)?;
                     }
                     output.release(None, now)?;
+                    if o == Out::Quiet {
+                        println!("linea ferma, lascio i tasti");
+                        continue;
+                    }
                     println!("telefono scollegato");
                     idle_since = Some(now);
                     awake.store(false, Ordering::Relaxed);

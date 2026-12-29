@@ -16,7 +16,7 @@ games see a touchpad, a keyboard and a controller, not a remote-desktop app.
 
 > **Status, December 2026.** Since 0.9.0 MouseTroller is a **native Android app that connects over Bluetooth**: pair
 > the tablet with the computer once, open the app, type. No QR code, no network. The app controls **Linux**
-> computers and Samsung TVs. The web page of the earlier versions is still there, for iPhones and for the Mac.
+> computers and, over Bluetooth too and without Wi-Fi, any TV that accepts a Bluetooth keyboard. The web page of the earlier versions is still there, for iPhones and for the Mac.
 
 ## The keyboard
 
@@ -41,7 +41,7 @@ Round keys, Italian layout, one keyboard for each kind of computer: white letter
   &nbsp;
   <img src="docs/img/remote-night.png" alt="The remote in night mode, with inverted colours" width="23%">
   &nbsp;
-  <img src="docs/img/tv.png" alt="TV remote: power, source, arrows, pointer area, volume, channels and coloured keys" width="23%">
+  <img src="docs/img/tv.png" alt="TV remote: power, source, arrows, swipe area, volume, channels and coloured keys" width="23%">
 </p>
 
 | | What it does |
@@ -51,7 +51,7 @@ Round keys, Italian layout, one keyboard for each kind of computer: white letter
 | **Mouse** | Two buttons and a wheel that scrolls with inertia |
 | **Gamepad** | Eight layouts. Linux sees an Xbox 360 controller, with rumble; on the Mac the buttons become keys |
 | **Remote** | Arrows, OK, volume, and a pointer you can aim with the gyroscope |
-| **TV remote** | App only. Finds a Samsung TV on the Wi-Fi network and controls it directly, without the computer: keys, numbers, TV apps, text, pointer |
+| **TV remote** | App only, no computer needed. Over Bluetooth, without Wi-Fi: Samsung, Google TV, Android TV, Fire TV, LG, Apple TV and others that accept a Bluetooth keyboard. Samsung TVs also have the Wi-Fi route, which adds the pointer and the list of apps |
 | **Two computers** | Web page only. Two keys above the keyboard switch from one to the other |
 
 The interface is in Italian for now.
@@ -60,11 +60,12 @@ The interface is in Italian for now.
 
 | | State |
 |---|---|
-| Android app over Bluetooth, with a Linux computer (0.9.0) | New. Tested in the emulator over a simulated link as slow as the real one, and against BlueZ on Pop!_OS; not yet used on a real tablet |
+| Android app over Bluetooth, with a Linux computer (0.9.0) | New. Tested in the emulator over a simulated link as slow as the real one, and against BlueZ on Pop!_OS; connected once from a real Galaxy Tab Active3 |
 | Delay | On a Galaxy Tab Active3 a key press takes 55 ms there and back (measured with 0.7.0). Bluetooth carries only about 35 messages per second, so the app groups the finger positions and the computer plays them back at their own pace |
 | Android app with a Mac or Windows | Not supported yet. On the Mac there is the web page |
 | Web page | Works on Linux (Pop!_OS, COSMIC) and macOS. Checked with automated tests and simulated fingers; not yet used daily on a real phone |
-| TV remote in the app | Tested on the Android emulator against a simulated TV; not yet on a real one. For Samsung TVs with network control, roughly 2016 and later |
+| TV remote over Bluetooth (0.10.0) | New. Every key is tested on the Android emulator against a simulated TV that pairs over Bluetooth; not yet on a real TV. The codes come from [Samsung's table](https://developer.samsung.com/smarttv/develop/faq/user-interaction.html) and from [Unfolded Circle's tests on real devices](https://unfoldedcircle.github.io/core-api/print.html). Fire TV and the other brands get the standard codes: some keys may do nothing |
+| TV remote over Wi-Fi | Samsung only, roughly 2016 and later. Tested against a simulated TV |
 
 ## Try it
 
@@ -80,7 +81,15 @@ The computer needs version 0.9.0 or later too.
 
 ### Android app: TV remote
 
-Turn the TV on, connect the tablet to the same Wi-Fi network and choose **TV** from the menu. The first time, the TV asks for permission: choose **Allow**.
+No Wi-Fi needed: to the TV, the tablet is a Bluetooth keyboard.
+
+1. Choose **TV** from the menu, then **Abbina una TV** (pair a TV) and the brand. Android asks whether the tablet may be visible: **Allow**.
+2. On the TV, with its own remote, open the setting that adds a Bluetooth keyboard and pick the tablet. The app says where it is for each brand; on a 2017 Samsung it is Settings → General → External Device Manager → Keyboard Manager → Add Bluetooth Keyboard.
+3. This is done once per TV. The app remembers them all and connects to the one that is on.
+
+What it cannot do: switch on TVs that turn their Bluetooth off in standby (many Samsungs), show a pointer, or control TVs without Bluetooth, which need an infrared remote.
+
+With a Samsung TV on the same Wi-Fi network you can pick **TV Samsung: passa al Wi-Fi** in the menu, then **Allow** on the TV.
 The app remembers the TV's certificate and refuses to connect if it changes.
 
 ### Web page, without the app
@@ -112,7 +121,7 @@ cd android
 |---|---|
 | `ricevitore/` | The computer program, in Rust, with the web page inside |
 | `android/` | The Android app, in Kotlin |
-| `android/prove/` | Emulator tests, with a simulated computer link and a simulated Samsung TV |
+| `android/prove/` | Emulator tests, with a simulated computer link and simulated TVs, over Bluetooth and Wi-Fi |
 
 Issues and pull requests are welcome, in English or Italian.
 

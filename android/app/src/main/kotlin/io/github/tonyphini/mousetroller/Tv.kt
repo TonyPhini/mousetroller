@@ -12,11 +12,18 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
+/** Le due strade per comandare la TV: in rete (Tv) e via Bluetooth (TvBlu). La pagina parla con tutte e due allo stesso modo. */
+interface Telecomando {
+    fun avvia()
+    fun pausa()
+    fun chiedi(m: JSONObject)
+}
+
 /**
  * Telecomando per le TV Samsung in rete (dal 2016 in poi), senza passare dal computer. Tutto gira su un filo solo; `dice` porta alla pagina
  * lo stato, le TV trovate e l'elenco delle app.
  */
-class Tv(c: Context, private val dice: (JSONObject) -> Unit) {
+class Tv(c: Context, private val dice: (JSONObject) -> Unit) : Telecomando {
     private val rete = Rete(c)
     private val memoria = c.getSharedPreferences("tv", Context.MODE_PRIVATE)
     private val filo = Executors.newSingleThreadScheduledExecutor()
@@ -29,17 +36,17 @@ class Tv(c: Context, private val dice: (JSONObject) -> Unit) {
     private var accendo = 0L
     private var stato = "cerco"
 
-    fun avvia() = fai {
+    override fun avvia() = fai {
         ferma = false
         giro = giro ?: filo.scheduleWithFixedDelay({ protetto { controlla() } }, 0, 3, TimeUnit.SECONDS)
     }
 
-    fun pausa() = fai {
+    override fun pausa() = fai {
         giro?.cancel(false); giro = null
         chiudi()
     }
 
-    fun chiedi(m: JSONObject) {
+    override fun chiedi(m: JSONObject) {
         val quando = SystemClock.elapsedRealtime()
         fai {
             when (m.getString("cosa")) {
@@ -201,7 +208,7 @@ class Tv(c: Context, private val dice: (JSONObject) -> Unit) {
     // ------------------------------------------------------------ servizio
 
     private fun stato(s: String) { stato = s; racconta() }
-    private fun racconta() = dice(JSONObject().put("stato", stato).put("nome", memoria.getString("nome", "")))
+    private fun racconta() = dice(JSONObject().put("stato", stato).put("nome", memoria.getString("nome", "")).put("via", "wifi"))
     private fun fai(cosa: () -> Unit) { filo.execute { protetto(cosa) } }
     /** Un'eccezione qui dentro fermerebbe il giro per sempre. */
     private fun protetto(cosa: () -> Unit) {

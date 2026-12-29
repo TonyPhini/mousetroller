@@ -42,6 +42,8 @@ def tasti(t): return "".join(m[2] or f"<{m[1]}>" for m in re.finditer(r'Key \{ m
 
 
 APRI = f"am start -W -n {APP}/.MainActivity"
+from emulatore import dimentica_abbinamenti
+dimentica_abbinamenti()   # un computer finto rimasto abbinato cambierebbe quello che l'app dice
 shell("wm size 1200x1920; wm density 240; settings put system accelerometer_rotation 0; settings put system user_rotation 1; settings put secure immersive_mode_confirmations confirmed; logcat -c")
 time.sleep(1); shell("wm user-rotation lock 1"); shell(APRI)
 for _ in range(20):   # a volte l'emulatore si gira in ritardo, e allora i tocchi cadrebbero altrove

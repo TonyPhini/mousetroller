@@ -1,15 +1,20 @@
 package io.github.tonyphini.mousetroller
 
 import android.annotation.SuppressLint
+import android.Manifest.permission.BLUETOOTH_ADVERTISE
 import android.Manifest.permission.BLUETOOTH_CONNECT
 import android.app.Activity
+import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_DENIED
+import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -22,9 +27,10 @@ import java.io.IOException
 /** La pagina di MouseTroller dentro l'app: stessi disegni e stessi gesti. Quello che un browser non può fare passa dal ponte. */
 class MainActivity : Activity() {
     private lateinit var pagina: WebView
-    private lateinit var tv: Tv
+    private lateinit var tvRete: Tv
+    private lateinit var tvBlu: TvBlu
+    @Volatile private var tv: Telecomando? = null   // quella in uso
     private lateinit var blu: Blu
-    @Volatile private var guardaTv = false
 
     /** Le funzioni che la pagina vede come `Ponte`. Arrivano da un altro filo. */
     inner class Ponte {
@@ -32,10 +38,14 @@ class MainActivity : Activity() {
         @JavascriptInterface fun tv(m: String) {
             val o = JSONObject(m)
             when (o.getString("cosa")) {
-                "ciao" -> { guardaTv = true; tv.avvia() }
-                "basta" -> { guardaTv = false; return tv.pausa() }
+                "ciao" -> {
+                    val nuova = if (o.optString("via") == "wifi") tvRete else tvBlu
+                    if (tv !== nuova) tv?.pausa()
+                    tv = nuova.also { it.avvia() }
+                }
+                "basta" -> { tv?.pausa(); tv = null }
             }
-            tv.chiedi(o)
+            tv?.chiedi(o)
         }
         @JavascriptInterface fun apri(id: Int) = blu.apri(id)
         @JavascriptInterface fun manda(id: Int, m: String) = blu.manda(id, m)
@@ -44,6 +54,7 @@ class MainActivity : Activity() {
             when (cosa) {
                 "impostazioni" -> startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                 "permesso" -> requestPermissions(arrayOf(BLUETOOTH_CONNECT), 1)
+                "visibile" -> visibile()
             }
         }
     }
@@ -52,8 +63,13 @@ class MainActivity : Activity() {
     override fun onCreate(stato: Bundle?) {
         super.onCreate(stato)
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-        pagina = WebView(this)
-        tv = Tv(applicationContext) { m -> alla("window.daPonte?.($m)") }
+        pagina = object : WebView(this) {
+            // quello che si scrive può essere una password: la tastiera del tablet non deve impararlo
+            override fun onCreateInputConnection(a: EditorInfo): InputConnection? =
+                super.onCreateInputConnection(a).also { a.imeOptions = a.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING }
+        }
+        tvRete = Tv(applicationContext) { m -> alla("window.daPonte?.($m)") }
+        tvBlu = TvBlu(applicationContext) { m -> alla("window.daPonte?.($m)") }
         blu = Blu(applicationContext) { id, cosa, valore -> alla("window.daBlu?.($id,'$cosa','$valore')") }
         if (BuildConfig.DEBUG) intent.getStringExtra("finto")?.split(":")?.let { (a, p) -> blu.finto = a to p.toInt() }
         pagina.settings.apply {
@@ -70,13 +86,21 @@ class MainActivity : Activity() {
 
     private fun alla(js: String) = runOnUiThread { if (!isDestroyed) pagina.evaluateJavascript(js, null) }
 
-    override fun onStart() { super.onStart(); if (guardaTv) tv.avvia() }
-    override fun onStop() { tv.pausa(); super.onStop() }   // il computer lo saluta la pagina, quando si accorge di essere nascosta
+    override fun onStart() { super.onStart(); tv?.avvia() }
+    override fun onStop() { tv?.pausa(); super.onStop() }   // il computer lo saluta la pagina, quando si accorge di essere nascosta
     override fun onDestroy() { blu.basta(); pagina.destroy(); super.onDestroy() }
+
+    /** Per tre minuti gli altri dispositivi possono trovare il tablet: serve ad abbinare la TV partendo dalla TV. */
+    private fun visibile() {
+        val servono = arrayOf(BLUETOOTH_CONNECT, BLUETOOTH_ADVERTISE)
+        if (servono.any { checkSelfPermission(it) != PERMISSION_GRANTED }) return requestPermissions(servono, 2)
+        startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180))
+    }
 
     /** Dopo due no Android non mostra più la domanda: restano le impostazioni dell'app. */
     override fun onRequestPermissionsResult(n: Int, p: Array<String>, r: IntArray) {
         super.onRequestPermissionsResult(n, p, r)
+        if (n == 2 && r.isNotEmpty() && r.all { it == PERMISSION_GRANTED }) return visibile()
         if (r.firstOrNull() == PERMISSION_DENIED && !shouldShowRequestPermissionRationale(BLUETOOTH_CONNECT)) {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
         }
