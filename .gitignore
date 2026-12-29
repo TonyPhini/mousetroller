@@ -1,0 +1,14 @@
+target/
+build/
+.gradle/
+.kotlin/
+__pycache__/
+local.properties
+*.apk
+*.jks
+*.keystore
+.DS_Store
+# figure e risultati delle prove, versioni vecchie
+/prove/
+/_archivio/
+/android/prova_ritardo/risultati/

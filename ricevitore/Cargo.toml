@@ -1,0 +1,22 @@
+[package]
+name = "mousetroller"
+version = "0.6.0"
+edition = "2021"
+description = "Il telefono come touchpad, controller e puntatore del PC, senza app: la pagina la serve il PC"
+
+[dependencies]
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+hmac = "0.12"
+sha2 = "0.10"
+getrandom = "0.2"
+base64 = "0.22"
+qrcode = { version = "0.14", default-features = false }
+if-addrs = "0.13"
+libc = "0.2"
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+
+[profile.release]
+lto = true

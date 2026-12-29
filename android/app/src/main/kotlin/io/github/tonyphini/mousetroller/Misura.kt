@@ -1,0 +1,82 @@
+package io.github.tonyphini.mousetroller
+
+import android.os.Process
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.LockSupport
+import kotlin.math.ceil
+
+/** Una fase della prova: `n` messaggi, uno ogni `ogni` millisecondi. Con `sveglio` in mezzo passano messaggi vuoti. */
+class Fase(val nome: String, val n: Int, val ogni: Double, val sveglio: Boolean = false)
+
+private val DITO = Fase("dito sul trackpad, 120 al secondo", 720, 1000.0 / 120)
+private val TASTI = Fase("tasti, 5 al secondo", 25, 200.0)
+// Il Bluetooth si addormenta dopo qualche secondo, il Wi-Fi dopo qualche decimo: la pausa è diversa per questo
+val FASI_BLUETOOTH = listOf(DITO, TASTI, Fase("un tasto dopo 8 s di pausa", 4, 8000.0))
+val FASI_WIFI = listOf(DITO, TASTI, Fase("un tasto dopo 2 s di pausa", 5, 2000.0))
+/** Si fa solo se dopo la pausa il Bluetooth risulta lento. */
+val SVEGLIO = listOf(Fase("un tasto dopo 8 s, tenendo sveglio il collegamento", 4, 8000.0, sveglio = true))
+
+/** Andata e ritorno in millisecondi di ogni messaggio tornato. */
+class Esito(val fase: Fase, val tempi: List<Double>) {
+    private val ordinati = tempi.sorted()
+    fun percentile(p: Double) = ordinati.getOrNull(ceil(ordinati.size * p).toInt().coerceAtLeast(1) - 1) ?: Double.NaN
+}
+
+private const val LUNGO = 48        // quanto un messaggio del trackpad con due o tre dita
+private const val SVEGLIA_MS = 50.0
+
+/** Manda i messaggi di ogni fase e misura quanto ci mettono a tornare. Blocca: va chiamata fuori dal filo dello schermo. */
+fun misura(c: Canale, fasi: List<Fase>, racconta: (Fase) -> Unit): List<Esito> {
+    val tempi = Array(fasi.size) { ArrayList<Double>() }
+    val tornati = Semaphore(0)
+    val guasto = AtomicReference<IOException>()
+    val lettore = Thread({
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
+        try {
+            val quanti = fasi.sumOf { it.n }
+            repeat(quanti) {
+                val m = c.leggi()
+                val ora = System.nanoTime()
+                val b = ByteBuffer.wrap(m, 1, m.size - 1)
+                val fase = b.get().toInt()
+                synchronized(tempi) { tempi[fase] += (ora - b.long) / 1e6 }
+                tornati.release()
+            }
+        } catch (e: IOException) {
+            guasto.set(e)
+            tornati.release(1_000_000)
+        }
+    }, "lettore").apply { start() }
+
+    Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
+    for ((i, f) in fasi.withIndex()) {
+        racconta(f)
+        var prossimo = System.nanoTime() + 500_000_000L
+        repeat(f.n) {
+            while (f.sveglio && prossimo - System.nanoTime() > 2 * SVEGLIA_MS * 1e6) {
+                aspettaFino(System.nanoTime() + (SVEGLIA_MS * 1e6).toLong())
+                c.manda(byteArrayOf('K'.code.toByte()))
+            }
+            aspettaFino(prossimo)
+            val b = ByteBuffer.allocate(LUNGO).put('P'.code.toByte()).put(i.toByte()).putLong(System.nanoTime())
+            c.manda(b.array())
+            prossimo += (f.ogni * 1e6).toLong()
+        }
+        if (!tornati.tryAcquire(f.n, 15, TimeUnit.SECONDS)) throw IOException("si sono persi dei messaggi in «${f.nome}»")
+        guasto.get()?.let { throw it }
+    }
+    lettore.join(1000)
+    return synchronized(tempi) { fasi.mapIndexed { i, f -> Esito(f, tempi[i].toList()) } }
+}
+
+private fun aspettaFino(quando: Long) {
+    while (true) {
+        val manca = quando - System.nanoTime()
+        if (manca <= 0) return
+        LockSupport.parkNanos(manca)
+    }
+}

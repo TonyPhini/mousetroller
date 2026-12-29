@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>MouseTroller</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="/icona.png">
+<link rel="icon" href="/icona.png">
+<style>
+@font-face { font-family: Jersey; src: url(/Jersey10.ttf); }
+@font-face { font-family: VT; src: url(/VT323.ttf); }
+:root { --ink: #000; --paper: #fff; --red: #e3001b; }
+:root.notte { --ink: #fff; --paper: #000; }
+*, ::after { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--paper); color: var(--ink); font: 19px/1.15 VT, monospace; touch-action: none; }
+canvas#scena { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+#scatto { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+#campo { -webkit-user-select: text; user-select: text; touch-action: manipulation; position: fixed; z-index: 4; margin: 0; padding: 0;
+  border: 0; outline: none; resize: none; background: transparent; color: transparent; caret-color: transparent; font-size: 16px; line-height: 1; opacity: 0.01; }
+#barra-tastiera { touch-action: manipulation; position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; justify-content: center; gap: 4px;
+  padding: 4px max(6px, env(safe-area-inset-right)) 4px max(6px, env(safe-area-inset-left)); background: var(--paper); border-top: 2px solid var(--ink); }
+/* tasti tondi a gradini: il bordo è il fondo del tasto, il dentro sta un gradino più in là (contorni fatti da pixClip) */
+#barra-tastiera button, .b { position: relative; z-index: 0; border: 0; background: var(--ink); color: var(--ink); clip-path: var(--tondo); }
+#barra-tastiera button::before, .b::before { content: ""; position: absolute; inset: 2px; z-index: -1; background: var(--paper); clip-path: var(--tondo-dentro); }
+#barra-tastiera button { touch-action: manipulation; flex: 0 1 40px; height: 40px; min-width: 0; padding: 0; font: 16px/1 VT; display: flex; align-items: center; justify-content: center; }
+#barra-tastiera button:active, #barra-tastiera button.si, .b:active, .b.si { color: var(--paper); }
+#barra-tastiera button:active::before, #barra-tastiera button.si::before, .b:active::before, .b.si::before { background: var(--ink); }
+#barra-tastiera svg { width: 13px; height: 13px; fill: currentColor; pointer-events: none; }
+#campo[hidden], #barra-tastiera[hidden] { display: none; }
+#margini { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.velo { position: fixed; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; background: rgba(128, 128, 128, .35);
+  padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); }
+.velo[hidden] { display: none; }
+.finestra { background: var(--paper); border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); max-height: 100%; max-width: 100%; display: flex; flex-direction: column; }
+.titolo { position: relative; flex: none; height: 28px; border-bottom: 2px solid var(--ink); display: flex; align-items: center; justify-content: center;
+  background: repeating-linear-gradient(var(--ink) 0 2px, transparent 2px 4px) 5px 4px / calc(100% - 10px) 18px no-repeat; }
+.titolo span { background: var(--paper); padding: 0 9px; font: 21px/1 Jersey; }
+.titolo button { position: absolute; left: 6px; top: -4px; width: 44px; height: 34px; padding: 0; border: 0; background: none; }
+.titolo button::after { content: ""; position: absolute; left: 6px; top: 7px; width: 18px; height: 18px; border: 2px solid var(--ink); background: var(--paper); box-shadow: 0 0 0 3px var(--paper); }
+.dentro { padding: 12px; overflow: auto; touch-action: pan-y; text-align: center; }
+.dentro p { margin: 8px auto; max-width: 560px; }
+.griglia { display: grid; grid-template-columns: repeat(auto-fill, 128px); justify-content: center; gap: 8px; width: min(690px, calc(100vw - 60px)); }
+.figurina { padding: 0; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); font: 19px/1.2 Jersey; display: block; }
+.figurina canvas { width: 124px; height: 62px; display: block; pointer-events: none; }
+.figurina.si { outline: 2px solid var(--ink); background: var(--ink); color: var(--paper); }
+.tasti { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+#computer { margin: 0 0 10px; }
+#computer:empty { display: none; }
+.b { font: 20px/1 Jersey; min-height: 40px; padding: 0 20px; }
+.rosso { color: var(--red); }
+#avvio h1 { font: 52px/1 Jersey; margin: 8px 24px 12px; }
+#tacche { display: inline-flex; gap: 3px; padding: 4px; border: 2px solid var(--ink); margin-bottom: 8px; }
+#tacche i { width: 14px; height: 14px; }
+#tacche i.si { background: var(--ink); }
+</style>
+</head>
+<body>
+<canvas id="scena"></canvas>
+<div id="margini"></div>
+<label id="scatto" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
+<textarea id="campo" rows="1" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" aria-label="Tastiera del telefono" hidden></textarea>
+<div id="barra-tastiera" hidden>
+  <button type="button" data-k="4">ESC</button>
+  <button type="button" data-k="3">TAB</button>
+  <button type="button" data-m="8">CMD</button>
+  <button type="button" data-m="2">CTRL</button>
+  <button type="button" data-m="4">ALT</button>
+  <button type="button" data-k="8" aria-label="Sinistra"><svg viewBox="0 0 12 12"><polygon points="2,6 10,1 10,11"/></svg></button>
+  <button type="button" data-k="7" aria-label="Giù"><svg viewBox="0 0 12 12"><polygon points="6,10 1,2 11,2"/></svg></button>
+  <button type="button" data-k="6" aria-label="Su"><svg viewBox="0 0 12 12"><polygon points="6,2 1,10 11,10"/></svg></button>
+  <button type="button" data-k="9" aria-label="Destra"><svg viewBox="0 0 12 12"><polygon points="10,6 2,1 2,11"/></svg></button>
+  <button type="button" id="chiudi-tastiera">FINE</button>
+</div>
+
+<div class="velo" id="menu" hidden>
+  <div class="finestra">
+    <div class="titolo"><button id="chiudi" aria-label="Chiudi"></button><span>MouseTroller</span></div>
+    <div class="dentro">
+      <div class="tasti" id="computer"></div>
+      <div class="griglia" id="modi"></div>
+      <div class="tasti">
+        <button class="b" id="vibra">Vibrazione</button>
+        <button class="b" id="notte">Notte</button>
+        <button class="b" id="intero">Schermo intero</button>
+      </div>
+      <p id="nota"></p>
+    </div>
+  </div>
+</div>
+
+<div class="velo" id="messaggio" hidden>
+  <div class="finestra">
+    <div class="titolo"><span id="m-titolo"></span></div>
+    <div class="dentro"><p id="m-testo"></p><div class="tasti" id="m-tasti"></div></div>
+  </div>
+</div>
+
+<div class="velo" id="avvio">
+  <div class="finestra"><div class="titolo"><span>Benvenuto</span></div><div class="dentro"><h1>MouseTroller</h1><div id="tacche"></div></div></div>
+</div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
