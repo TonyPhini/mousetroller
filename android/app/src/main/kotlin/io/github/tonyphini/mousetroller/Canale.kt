@@ -13,7 +13,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.UUID
 
-/** Un collegamento col computer, Bluetooth o Wi-Fi: messaggi con due byte di lunghezza davanti. */
+/** Un collegamento col computer: messaggi con due byte di lunghezza davanti. */
 class Canale(entrata: InputStream, private val uscita: OutputStream, private val presa: Closeable) : Closeable {
     private val entrata = DataInputStream(entrata.buffered(4096))
 
@@ -32,21 +32,23 @@ class Canale(entrata: InputStream, private val uscita: OutputStream, private val
     override fun close() { try { presa.close() } catch (_: IOException) { } }
 
     companion object {
-        val SERVIZIO: UUID = UUID.fromString("6d6f7573-6574-726f-6c6c-657200000001")
+        /** Il servizio del programma sul computer (bluetooth.rs). */
+        val COMPUTER: UUID = UUID.fromString("6d6f7573-6574-726f-6c6c-657200000002")
 
-        /** Il primo computer abbinato su cui risponde MouseTroller. */
+        /** Il primo computer abbinato su cui risponde MouseTroller. `tenta` riceve ogni presa prima che si colleghi: chiuderla annulla. */
         @SuppressLint("MissingPermission")   // chiesto prima da chi chiama
-        fun bluetooth(c: Context): Pair<String, Canale> {
+        fun bluetooth(c: Context, servizio: UUID, tenta: (Closeable) -> Unit): Canale {
             val radio = c.getSystemService(BluetoothManager::class.java)?.adapter ?: throw IOException("questo dispositivo non ha il Bluetooth")
-            if (!radio.isEnabled) throw IOException("il Bluetooth è spento")
+            if (!radio.isEnabled) throw Spento()
             val computer = radio.bondedDevices.filter { it.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.COMPUTER }
             if (computer.isEmpty()) throw NienteAbbinato()
             var errore = IOException("nessuna risposta")
             for (d in computer) {
-                val s = d.createRfcommSocketToServiceRecord(SERVIZIO)
+                val s = d.createRfcommSocketToServiceRecord(servizio)
+                tenta(s)
                 try {
                     s.connect()
-                    return (d.name ?: d.address) to Canale(s.inputStream, s.outputStream, s)
+                    return Canale(s.inputStream, s.outputStream, s)
                 } catch (e: IOException) {
                     errore = IOException("${d.name}: ${e.message}")
                     s.close()
@@ -55,12 +57,13 @@ class Canale(entrata: InputStream, private val uscita: OutputStream, private val
             throw errore
         }
 
-        fun wifi(indirizzo: String, porta: Int, gettone: String): Canale {
+        /** Solo per le prove. */
+        fun wifi(indirizzo: String, porta: Int): Canale {
             val s = Socket()
             try {
                 s.tcpNoDelay = true
                 s.connect(InetSocketAddress(indirizzo, porta), 4000)
-                return Canale(s.getInputStream(), s.getOutputStream(), s).also { it.manda("T$gettone".toByteArray()) }
+                return Canale(s.getInputStream(), s.getOutputStream(), s)
             } catch (e: IOException) {
                 s.close()
                 throw e
@@ -69,4 +72,5 @@ class Canale(entrata: InputStream, private val uscita: OutputStream, private val
     }
 }
 
+class Spento : IOException("il Bluetooth è spento")
 class NienteAbbinato : IOException("nessun computer abbinato")

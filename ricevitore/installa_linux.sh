@@ -9,7 +9,7 @@ mkdir -p ~/.local/bin ~/.config/systemd/user
 install -m 755 target/release/mousetroller ~/.local/bin/mousetroller
 cat > ~/.config/systemd/user/mousetroller.service <<'U'
 [Unit]
-Description=MouseTroller, il telefono come touchpad, controller e telecomando
+Description=MouseTroller, il tablet o il telefono come tastiera, touchpad, controller e telecomando
 PartOf=graphical-session.target
 
 [Service]
@@ -23,5 +23,5 @@ U
 systemctl --user daemon-reload
 systemctl --user enable --now mousetroller
 systemctl --user restart mousetroller
-echo "Acceso e pronto ad ogni avvio. Il codice QR da inquadrare col telefono:"
-~/.local/bin/mousetroller codice
+echo "Acceso e pronto ad ogni avvio. Ora abbina il tablet o il telefono a questo computer nelle impostazioni del Bluetooth e apri l'app."
+echo "Senza app, dal browser: mousetroller codice mostra il QR da inquadrare."

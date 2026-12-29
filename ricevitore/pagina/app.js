@@ -1,8 +1,9 @@
 import { Channel, hello, join, random16, readWelcome } from '/cifra.js';
 import { BIT, KEY, MODELS, REMOTE, TV, TV_NUMERI, draw, inks } from '/modelli.js';
+import { Blu, Gruppi } from '/blu.js';
 import { Board, CMD, K, RED, pix, pixClip, plate, thumbBoard, thumbMouse } from '/tastiera.js';
 
-const VERSIONE = '0.6.0';   // uguale a quella di Cargo.toml (c'è un test)
+const VERSIONE = '0.9.0';   // uguale a quella di Cargo.toml (c'è un test)
 const $ = (id) => document.getElementById(id);
 const store = {
   get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
@@ -49,7 +50,7 @@ function readKey() {
   }
 }
 let homeKey = readKey();
-prefs.mode = store.get('modo', ponte ? TV.id : 'trackpad');
+prefs.mode = store.get('modo', 'trackpad');
 
 // ---------------------------------------------------------------- i computer: la pagina arriva da uno, ma può comandarli tutti
 
@@ -63,6 +64,7 @@ let pc = null;
 function firstPc() {
   const icona = navigator.standalone || matchMedia('(display-mode: standalone)').matches, again = icona || session.get('aperta');
   session.set('aperta', '1');
+  if (ponte) return pcs[0] ?? { nome: '', sistema: 'linux', chiave: '', indirizzi: [] };   // l'ultimo a cui si è collegata
   if (!homeKey) return null;
   const last = !https && again && pcs.find((p) => p.chiave === store.get('pc'));
   return last || (pcs.find((p) => p.chiave === homeKey) ?? { nome: '', sistema: 'mac', chiave: homeKey, indirizzi: [] });
@@ -96,8 +98,10 @@ function choose(next) {
 }
 /** L'elenco mandato dal computer collegato; chi manca da questo elenco ma era già noto resta. */
 function learn(list) {
+  // l'app parla solo col computer abbinato, e la sua chiave la riceve a ogni collegamento: non serve tenerla
+  if (ponte) list = list.slice(0, 1).map((p) => ({ ...p, chiave: '', indirizzi: [] }));
   const fresh = list.filter(valid).map((p) => ({ ...p, indirizzi: [...new Set([...p.indirizzi, ...(pcs.find((o) => o.chiave === p.chiave)?.indirizzi ?? [])])].slice(0, 8) }));
-  const kept = pcs.filter((o) => !fresh.some((n) => n.chiave === o.chiave || n.nome === o.nome));
+  const kept = ponte ? [] : pcs.filter((o) => !fresh.some((n) => n.chiave === o.chiave || n.nome === o.nome));
   pcs = [...fresh, ...kept].sort((a, b) => b.sistema.localeCompare(a.sistema) || a.nome.localeCompare(b.nome));   // il Mac per primo
   store.set('computer', JSON.stringify(pcs));
   usePc(pcs.find((p) => p.chiave === pc.chiave) ?? pc);
@@ -105,22 +109,32 @@ function learn(list) {
 
 // ---------------------------------------------------------------- collegamento
 
-export const link = { state: 'cerco', name: '', delay: null, ws: null, tries: [], channel: null, body: null, sentAt: 0, heard: 0, opened: 0, delays: [], warned: false };
+export const link = { state: 'cerco', name: '', delay: null, ws: null, tries: [], channel: null, body: null, sentAt: 0, heard: 0, opened: 0, delays: [], warned: false, gruppi: null, blu: 'cerco', again: 0 };
 const clock = () => Math.round(performance.now() * 1000) >>> 0;
 
 /** Si provano insieme tutti gli indirizzi del computer scelto: resta il primo che risponde con la chiave giusta. */
 function connect() {
   if (!pc || link.ws || link.tries.length || document.hidden || leaving) return;
+  // nell'app il Bluetooth serve solo per il computer: con la TV resta libero. Se non risponde si riprova ogni tanto
+  if (ponte && (prefs.mode === TV.id || performance.now() < link.again)) return;
   link.heard = performance.now();
   link.opened = 0;
-  link.tries = [...new Set([...(pc.chiave === homeKey ? [location.host] : []), ...(https ? [] : pc.indirizzi)])].map((a) => attempt(a, decode(pc.chiave)));
+  if (ponte) { link.tries = [attempt(new Blu(ponte))]; return; }
+  link.tries = [...new Set([...(pc.chiave === homeKey ? [location.host] : []), ...(https ? [] : pc.indirizzi)])].map((a) => attempt(new WebSocket(`${https ? 'wss' : 'ws'}://${a}/ws`), decode(pc.chiave)));
 }
-function attempt(address, key) {
-  const ws = new WebSocket(`${https ? 'wss' : 'ws'}://${address}/ws`), cr = random16();
+function attempt(ws, key) {
+  const cr = random16();
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { link.opened ||= performance.now(); ws.send(hello(key, cr)); };
+  // via Bluetooth la chiave la manda il computer, appena collegati: la riceve solo chi è abbinato
+  ws.onopen = () => { link.opened ||= performance.now(); if (key) ws.send(hello(key, cr)); };
   ws.onmessage = (e) => {
     const p = new Uint8Array(e.data);
+    if (!key) {
+      const list = JSON.parse(new TextDecoder().decode(p.subarray(1))).computer;
+      key = decode(list[0].chiave);
+      learn(list);
+      return ws.send(hello(key, cr));
+    }
     if (link.ws !== ws) {
       const w = !link.ws && link.tries.includes(ws) && readWelcome(key, cr, p);
       if (!w) return;
@@ -129,10 +143,11 @@ function attempt(address, key) {
       link.tries = [];
       others.forEach((o) => o.close());
       link.channel = new Channel(key, cr, w.sr);
+      link.gruppi = ponte ? new Gruppi((b) => { ws.send(link.channel.seal(b)); link.sentAt = performance.now(); }, clock) : null;
       Object.assign(link, { state: 'collegato', name: w.name, heard: performance.now(), delays: [], delay: null, warned: false });
       session.set('presa', '');
       // dopo un aggiornamento del programma una pagina rimasta aperta si ricollega da sola: qui si rinnova
-      fetch('/versione', { cache: 'no-store' }).then((r) => r.text()).then((v) => { if (v && v !== VERSIONE && session.get('ricaricata') !== v) { session.set('ricaricata', v); location.reload(); } }).catch(() => {});
+      if (!ponte) fetch('/versione', { cache: 'no-store' }).then((r) => r.text()).then((v) => { if (v && v !== VERSIONE && session.get('ricaricata') !== v) { session.set('ricaricata', v); location.reload(); } }).catch(() => {});
       $('messaggio').hidden = true;
       syncKeyboard();
       tip();
@@ -145,6 +160,7 @@ function attempt(address, key) {
     if (b?.length !== 8) return;
     link.heard = performance.now();
     const v = new DataView(b.buffer);
+    link.gruppi?.arrived(v.getUint32(0, true));
     rumble(Math.max(v.getUint16(4, true), v.getUint16(6, true)));
     link.delays.push(((clock() - v.getUint32(0, true)) >>> 0) / 1000);
     if (link.delays.length >= 10) {
@@ -153,7 +169,7 @@ function attempt(address, key) {
       dirty();
     }
   };
-  ws.onclose = () => { if (link.ws === ws) drop(); else link.tries = link.tries.filter((o) => o !== ws); };
+  ws.onclose = () => { link.again = performance.now() + 2000; if (link.ws === ws) drop(); else link.tries = link.tries.filter((o) => o !== ws); };
   return ws;
 }
 
@@ -178,7 +194,7 @@ function refused() {
 
 function drop() {
   const { ws, tries } = link;
-  Object.assign(link, { ws: null, tries: [], channel: null, state: 'cerco', delay: null });
+  Object.assign(link, { ws: null, tries: [], channel: null, gruppi: null, state: 'cerco', delay: null });
   ws?.close();
   tries.forEach((o) => o.close());
   rumble(0);
@@ -192,6 +208,7 @@ function send(body) {
 }
 function transmit(body = link.body) {
   if (!link.channel || !body || link.ws.readyState !== 1) return;
+  if (link.gruppi) return link.gruppi.add(body);
   const t = new Uint8Array(4);
   new DataView(t.buffer).setUint32(0, clock(), true);
   link.ws.send(link.channel.seal(join(t, body)));
@@ -201,12 +218,14 @@ function transmit(body = link.body) {
 setInterval(() => {
   const now = performance.now();
   if (link.tries.length) {
-    if (link.opened && now - link.opened > 2500) return refused();
-    if (now - link.heard > 5000) drop();
+    if (link.opened && now - link.opened > 2500) return ponte ? drop() : refused();
+    if (now - link.heard > (ponte ? 30000 : 5000)) drop();   // il Bluetooth ci mette di più, e se non trova nessuno lo dice lui
     return;
   }
   if (!link.ws) return;
-  if (now - link.heard > 1500) return drop();
+  if (now - link.heard > (ponte ? 3000 : 1500)) return drop();
+  // via Bluetooth venti battiti al secondo tengono sveglia la radio: senza, il primo tasto dopo una pausa ci mette 0,4 s
+  if (link.gruppi) { if (!link.gruppi.busy && now - link.sentAt > (now - link.used > 120000 ? 1000 : 45)) transmit(); return; }
   if (now - link.sentAt > 28 && link.ws.bufferedAmount < 4096) transmit();
 }, 33);
 setInterval(connect, 600);
@@ -220,10 +239,32 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('pagehide', () => transmit(new Uint8Array([0])));
 
+// ---------------------------------------------------------------- Bluetooth (solo nell'app)
+
+const BLU_DICE = { permesso: 'manca il permesso', spento: 'Bluetooth spento', nessuno: 'nessun computer abbinato', assente: 'il computer non risponde' };
+/** Lo stato raccontato da Blu.kt. La spiegazione compare da sola una volta, poi dal menu. */
+function bluState(state) {
+  const fresh = link.blu !== state;
+  link.blu = state;
+  if (fresh && state in BLU_DICE && state !== 'assente' && $('menu').hidden && $('messaggio').hidden && prefs.mode !== TV.id) bluHelp();
+  dirty();
+}
+function bluHelp() {
+  const again = ['Riprova', () => { link.again = 0; connect(); }], settings = ['Apri il Bluetooth', () => { link.again = 0; ponte.blu('impostazioni'); }], no = ['Chiudi', null];
+  const text = {
+    permesso: ['Permesso', 'Per parlare col computer l’app ha bisogno del permesso «Dispositivi nelle vicinanze».', [['Dai il permesso', () => { link.again = 0; ponte.blu('permesso'); }], no]],
+    spento: ['Bluetooth spento', 'Accendi il Bluetooth: il collegamento col computer passa da lì.', [settings, no]],
+    nessuno: ['Abbina il computer', 'Si fa una volta sola: apri le impostazioni del Bluetooth qui e sul computer, scegli il computer dall’elenco e conferma il numero su tutti e due. Poi torna qui.', [settings, again, no]],
+    assente: ['Computer', 'Il computer abbinato non risponde. Controlla che sia acceso e vicino, che il suo Bluetooth sia acceso e che ci sia installato il programma MouseTroller 0.9.0 o più nuovo.', [again, settings, no]],
+  }[link.blu] ?? ['Computer', 'Sto cercando il computer abbinato: ci può mettere una decina di secondi.', [no]];
+  message(...text);
+}
+if (ponte) Object.assign(Blu, { onstate: bluState });
+
 // ---------------------------------------------------------------- vibrazione (Android; Safari su iPhone non la offre)
 
 const canVibrate = isPhone && 'vibrate' in navigator;
-let rumbling = false;
+let rumbling = false, rumbled = 0;
 /** Sull'iPhone Safari non vibra a comando: il solo scatto che fa è quello dell'interruttore («switch») toccato. */
 const tap = $('scatto');
 const tick = (strong) => {
@@ -235,7 +276,8 @@ const tick = (strong) => {
 function rumble(level) {
   if (!canVibrate) return;
   const on = prefs.vibra && level > 2000;
-  if (on) navigator.vibrate(250);          // si rinnova a ogni risposta del PC, dieci al secondo
+  if (on && rumbling && performance.now() - rumbled < 100) return;
+  if (on) { rumbled = performance.now(); navigator.vibrate(250); }   // si rinnova dieci volte al secondo
   else if (rumbling) navigator.vibrate(0);
   rumbling = on;
 }
@@ -290,7 +332,7 @@ function paint() {
 const put = (s, x, y, size, color, align = 'center', font = 'Jersey') => {
   g.font = `${size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.textBaseline = 'middle'; g.fillText(s, x, y);
 };
-const status = () => surface.status?.() ?? (link.state === 'collegato' ? `${link.name}${link.delay === null ? '' : `  ${Math.round(link.delay)} ms`}` : `cerco ${pc?.nome || 'il PC'}…`);
+const status = () => surface.status?.() ?? (link.state === 'collegato' ? `${link.name}${link.delay === null ? '' : `  ${Math.round(link.delay)} ms`}` : ponte && BLU_DICE[link.blu] || `cerco ${pc?.nome || 'il PC'}…`);
 const statusColor = () => ((surface.status ? tv.stato === 'collegata' : link.state === 'collegato' && !link.name.includes('permesso')) ? colors.ink : '#e3001b');
 
 /** Finestrella in alto al centro: nome, stato e porta del menu. */
@@ -1068,7 +1110,7 @@ window.daPonte = (m) => {
 let surface = null;
 const at = (t) => (view.turned ? { x: t.clientY, y: view.h - t.clientX } : { x: t.clientX, y: t.clientY });
 const on = (name, f) => canvas.addEventListener(name, (e) => { e.preventDefault(); f(e); }, { passive: false });
-on('touchstart', (e) => { for (const t of e.changedTouches) surface.down(t.identifier, at(t), t.force); awake(); });
+on('touchstart', (e) => { link.used = performance.now(); for (const t of e.changedTouches) surface.down(t.identifier, at(t), t.force); awake(); });
 on('touchmove', (e) => { for (const t of e.changedTouches) surface.move(t.identifier, at(t), t.force); surface.publish(); });
 for (const n of ['touchend', 'touchcancel']) on(n, (e) => { for (const t of e.changedTouches) surface.up(t.identifier); surface.publish(); if (n === 'touchend') surface.released?.(); });
 for (const n of ['gesturestart', 'gesturechange', 'contextmenu', 'dblclick']) document.addEventListener(n, (e) => e.preventDefault(), { passive: false });
@@ -1087,8 +1129,14 @@ export function setMode(id) {
   if (board.open) id = 'trackpad';
   surface?.reset();
   surface?.stop?.();
+  const before = prefs.mode;
   prefs.mode = id;
-  store.set('modo', id);
+  store.set('modo', ponte && board.open ? 'tastiera' : id);
+  if (ponte) {
+    link.used = performance.now();
+    if (id === TV.id) { if (link.ws) { transmit(new Uint8Array([0])); drop(); } chiedi('ciao'); }
+    else { if (before === TV.id) chiedi('basta'); connect(); }
+  }
   if (!['trackpad', 'mouse', REMOTE.id, TV.id].includes(id)) store.set('ultimo', id);
   const m = MODELS.find((m) => m.id === id);
   surface = m ? new Pad(m) : id === REMOTE.id ? new Remote() : id === TV.id ? new TvRemote() : new Trackpad(id === 'mouse');
@@ -1116,8 +1164,9 @@ function openMenu(quick) {
   closeKeyboard(true);
   surface.reset();
   if (quick) return setMode(store.get('ultimo', 'ps2'));
-  // nell'app, finché non c'è il Bluetooth col computer, funziona solo la TV
-  const list = ponte ? [[TV.id, TV.name]] : [['mouse', 'MOUSE'], ['trackpad', 'TRACKPAD'], ['tastiera', 'TASTIERA'], [REMOTE.id, REMOTE.name], ...MODELS.map((m) => [m.id, m.name])];
+  const pads = MODELS.map((m) => [m.id, m.name]);
+  const list = ponte ? [['tastiera', 'TASTIERA'], ['trackpad', 'TRACKPAD'], ['mouse', 'MOUSE'], ...pads, [REMOTE.id, REMOTE.name], [TV.id, TV.name]]
+    : [['mouse', 'MOUSE'], ['trackpad', 'TRACKPAD'], ['tastiera', 'TASTIERA'], [REMOTE.id, REMOTE.name], ...pads];
   $('modi').replaceChildren(...list.map(([id, name]) => {
     const b = document.createElement('button');
     b.className = 'figurina' + (id === (board.open ? 'tastiera' : prefs.mode) ? ' si' : '');
@@ -1137,8 +1186,10 @@ function openMenu(quick) {
   $('vibra').classList.toggle('si', prefs.vibra);
   $('notte').classList.toggle('si', prefs.notte);
   $('intero').hidden = !!ponte || !document.documentElement.requestFullscreen || !!document.fullscreenElement;
-  $('nota').textContent = ponte ? 'Tastiera, trackpad e controller per il computer arrivano col Bluetooth.' : navigator.standalone === false ? 'Per averla a tutto schermo: Condividi → Aggiungi alla schermata Home.' : '';
-  $('altra-tv').hidden = $('prova').hidden = !ponte;
+  const toTv = prefs.mode === TV.id;
+  $('nota').textContent = ponte ? (toTv ? '' : link.state === 'collegato' ? `Collegato a ${link.name} via Bluetooth.` : `Computer: ${status()}`) : navigator.standalone === false ? 'Per averla a tutto schermo: Condividi → Aggiungi alla schermata Home.' : '';
+  $('altra-tv').hidden = !ponte || !toTv;
+  $('collega').hidden = !ponte || toTv || link.state === 'collegato';
   $('menu').hidden = false;
   syncKeyboard();
 }
@@ -1149,7 +1200,7 @@ $('notte').onclick = () => { night(); openMenu(); };
 $('intero').onclick = () => { document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); $('menu').hidden = true; };
 
 $('altra-tv').onclick = () => { $('menu').hidden = true; chiedi('cerca'); };
-$('prova').onclick = () => { $('menu').hidden = true; ponte.prova(); };
+$('collega').onclick = () => { $('menu').hidden = true; bluHelp(); };
 
 function message(title, body, buttons) {
   $('m-titolo').textContent = title;
@@ -1173,9 +1224,9 @@ addEventListener('resize', resize);
 document.addEventListener('fullscreenchange', resize);
 restyle();
 usePc(firstPc());
-if (ponte) prefs.mode = TV.id;
+// fino alla 0.8.1 l'app aveva solo la TV: chi aggiorna ritrova la tastiera
+if (ponte && !store.get('dal-bluetooth')) { store.set('dal-bluetooth', '1'); prefs.mode = 'tastiera'; }
 setMode([...MODELS.map((m) => m.id), REMOTE.id, ...(ponte ? [TV.id] : []), 'mouse', 'trackpad', 'tastiera'].includes(prefs.mode) ? prefs.mode : 'trackpad');
-if (ponte) chiedi('ciao');
 connect();
 $('tacche').append(...Array.from({ length: 14 }, () => document.createElement('i')));
 [...$('tacche').children].forEach((i, n) => setTimeout(() => i.classList.add('si'), 50 * n));

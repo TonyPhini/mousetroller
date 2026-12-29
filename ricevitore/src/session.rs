@@ -1,7 +1,7 @@
 //! Chi è collegato e cosa manda. Niente rete qui dentro: entrano byte, escono risposte e comandi.
 
 use crate::protocol::*;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 /// Un collegamento WebSocket.
@@ -9,6 +9,8 @@ pub type Conn = u64;
 
 /// Senza pacchetti per questo tempo si rilascia tutto: il telefono ne manda almeno 30 al secondo.
 pub const SILENCE: Duration = Duration::from_millis(400);
+/// Il Bluetooth si ferma anche per qualche decimo; se il telefono se ne va lo dice subito `gone`.
+pub const SLOW_SILENCE: Duration = Duration::from_millis(2500);
 const REPLY_EVERY: Duration = Duration::from_millis(100);
 const MAX_PENDING: usize = 8;
 
@@ -25,6 +27,8 @@ pub struct Sessions {
     name: String,
     pending: VecDeque<Channel>,
     active: Option<Active>,
+    /// Collegamenti lenti: si risponde a ogni messaggio, perché l'app manda il prossimo solo quando sa che uno è arrivato.
+    pub slow: HashSet<Conn>,
     pub rumble: (u16, u16),
 }
 
@@ -34,11 +38,13 @@ pub enum Out {
     Connected(Conn),
     Lost,
     Input(Input),
+    /// Più comandi insieme, ognuno col suo orologio: vedi `pace`.
+    Group(Vec<(u32, Input)>),
 }
 
 impl Sessions {
     pub fn new(key: Key, name: String) -> Self {
-        Sessions { key, name, pending: VecDeque::new(), active: None, rumble: (0, 0) }
+        Sessions { key, name, pending: VecDeque::new(), active: None, slow: HashSet::new(), rumble: (0, 0) }
     }
 
     pub fn receive(&mut self, p: &[u8], from: Conn, now: Instant, random: impl FnOnce() -> [u8; 16]) -> Vec<Out> {
@@ -69,14 +75,19 @@ impl Sessions {
         };
         let a = self.active.as_mut().expect("c'è una sessione");
         (a.addr, a.heard) = (from, now);
-        if let Some((clock, input)) = read_input(&body) {
+        let read = read_group(&body).or_else(|| read_input(&body).map(|(t, i)| (t, vec![(t, i)])));
+        if let Some((clock, group)) = read {
             a.clock = clock;
-            let bye = input == Input::Bye;
-            out.push(Out::Input(input));
+            let bye = group.last().is_some_and(|(_, i)| *i == Input::Bye);
+            if self.slow.contains(&from) {
+                out.push(Out::Group(group));
+            } else {
+                out.extend(group.into_iter().map(|(_, i)| Out::Input(i)));
+            }
             if bye {
                 self.active = None;
                 out.push(Out::Lost);
-            } else if a.replied.is_none_or(|t| now - t >= REPLY_EVERY) {
+            } else if self.slow.contains(&from) || a.replied.is_none_or(|t| now - t >= REPLY_EVERY) {
                 out.extend(self.reply(now));
             }
         }
@@ -98,11 +109,13 @@ impl Sessions {
 
     /// Il telefono ha chiuso la pagina: si rilascia subito, senza aspettare il silenzio.
     pub fn gone(&mut self, conn: Conn) -> Option<Out> {
+        self.slow.remove(&conn);
         self.active.take_if(|a| a.addr == conn).map(|_| Out::Lost)
     }
 
     pub fn tick(&mut self, now: Instant) -> Option<Out> {
-        if now - self.active.as_ref()?.heard < SILENCE {
+        let a = self.active.as_ref()?;
+        if now - a.heard < if self.slow.contains(&a.addr) { SLOW_SILENCE } else { SILENCE } {
             return None;
         }
         self.active = None;
@@ -143,6 +156,27 @@ mod tests {
         let mut phone = connect(&mut s, 3, t);
         s.receive(&phone.seal(&pad()), addr(), t, || unreachable!());
         assert_eq!((s.gone(8), s.gone(7)), (None, Some(Out::Lost)));
+    }
+
+    #[test]
+    fn slow_links_get_a_reply_each_time_and_more_patience() {
+        let (mut s, t) = (Sessions::new(KEY, "pc".into()), Instant::now());
+        s.slow.insert(addr());
+        let mut phone = connect(&mut s, 1, t);
+        let one = pad();
+        for n in 0..3u8 {
+            let group = [&[9, 0, 0, 0, 5][..], &[one.len() as u8], &one, &[one.len() as u8], &one].concat();
+            let out = s.receive(&phone.seal(&group), addr(), t, || unreachable!());
+            assert_eq!(out.len(), if n == 0 { 3 } else { 2 });
+            assert!(matches!(&out[out.len() - 2], Out::Group(g) if g.len() == 2 && g[0].0 == 42));
+            let Some(Out::Send(reply, _)) = out.last() else { panic!() };
+            assert_eq!(phone.open(reply).unwrap()[..4], 9u32.to_le_bytes(), "l'orologio del gruppo");
+        }
+        // vuoto o rotto non fa danni, e il ciao in fondo chiude
+        for bad in [&[0, 0, 0, 0, 5][..], &[0, 0, 0, 0, 5, 40, 1], &[1, 2]] {
+            s.receive(&phone.seal(bad), addr(), t, || unreachable!());
+        }
+        assert_eq!((s.tick(t + SILENCE), s.tick(t + SLOW_SILENCE)), (None, Some(Out::Lost)));
     }
 
     #[test]

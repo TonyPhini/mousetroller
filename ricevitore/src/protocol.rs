@@ -227,6 +227,20 @@ pub fn read_input(b: &[u8]) -> Option<(u32, Input)> {
     Some((t, input))
 }
 
+/// Il gruppo dell'app via Bluetooth: orologio, 5, poi per ogni comando la lunghezza e il comando col suo orologio. Uno sbagliato si salta.
+pub fn read_group(b: &[u8]) -> Option<(u32, Vec<(u32, Input)>)> {
+    let (clock, mut rest) = (u32::from_le_bytes(b.get(..4)?.try_into().ok()?), b.get(5..)?);
+    if b[4] != 5 {
+        return None;
+    }
+    let mut out = Vec::new();
+    while let Some((&n, r)) = rest.split_first() {
+        out.extend(read_input(r.get(..n as usize)?));
+        rest = &r[n as usize..];
+    }
+    Some((clock, out))
+}
+
 pub fn write_input(t: u32, i: &Input) -> Vec<u8> {
     let mut b = t.to_le_bytes().to_vec();
     match i {

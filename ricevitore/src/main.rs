@@ -1,5 +1,6 @@
 //! MouseTroller: il telefono come touchpad, controller e puntatore del PC. Niente app: la pagina la serve questo programma.
 
+mod bluetooth;
 mod computer;
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 mod events;
@@ -7,6 +8,7 @@ mod events;
 mod gestures;
 #[cfg(target_os = "macos")]
 mod mac;
+mod pace;
 mod protocol;
 mod session;
 #[cfg(target_os = "linux")]
@@ -360,11 +362,19 @@ fn serve(fake: bool, show: bool) -> Res<()> {
     let awake = Arc::new(AtomicBool::new(false));
     computer::answer(key);
     computer::search(computers.clone(), awake.clone(), inbox.share()?);
+    let door = bluetooth::Door::new(key, computers.clone(), inbox.share()?);
+    match std::env::var("MT_BLU") {
+        Ok(s) if fake => bluetooth::pretend(door, &s)?,
+        #[cfg(target_os = "linux")]
+        _ if !fake => bluetooth::listen(door),
+        _ => drop(door),
+    }
     web::listen(listener, tls()?, inbox);
 
     let name = if missing { format!("{} · manca il permesso", computer::name()) } else { computer::name() };
     let mut sessions = Sessions::new(key, name);
     let mut output = Output { fake, ..Default::default() };
+    let mut pace = pace::Pace::default();
     let mut phones: HashMap<u64, std::sync::mpsc::Sender<Vec<u8>>> = HashMap::new();
     let mut idle_since = Some(Instant::now());
     if show {
@@ -393,6 +403,7 @@ fn serve(fake: bool, show: bool) -> Res<()> {
         fds.extend(output.fd().map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }));
         // da solo si sveglia di rado; col telefono collegato controlla spesso silenzio e fine della vibrazione
         let wait = if idle_since.is_some() { 1000 } else { 20 };
+        let wait = pace.wait(Instant::now()).map_or(wait, |d| wait.min(d.as_micros().div_ceil(1000) as i32));
         if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, wait) } < 0 {
             let e = io::Error::last_os_error();
             if e.kind() != io::ErrorKind::Interrupted {
@@ -405,8 +416,11 @@ fn serve(fake: bool, show: bool) -> Res<()> {
         let mut todo = Vec::new();
         for n in rx.try_iter() {
             match n {
-                Net::Open(id, reply) => {
+                Net::Open(id, reply, slow) => {
                     phones.insert(id, reply);
+                    if slow {
+                        sessions.slow.insert(id);
+                    }
                 }
                 Net::Packet(id, p) => todo.extend(sessions.receive(&p, id, now, random)),
                 Net::Gone(id) => {
@@ -441,6 +455,10 @@ fn serve(fake: bool, show: bool) -> Res<()> {
                     }
                 }
                 Out::Lost => {
+                    for i in pace.finish() {
+                        output.release(Some(&i), now)?;
+                        output.apply(&i, now)?;
+                    }
                     output.release(None, now)?;
                     println!("telefono scollegato");
                     idle_since = Some(now);
@@ -450,7 +468,12 @@ fn serve(fake: bool, show: bool) -> Res<()> {
                     output.release(Some(&i), now)?;
                     output.apply(&i, now)?;
                 }
+                Out::Group(g) => pace.push(g, now),
             }
+        }
+        while let Some(i) = pace.due(now) {
+            output.release(Some(&i), now)?;
+            output.apply(&i, now)?;
         }
         if idle_since.is_some_and(|t| now - t > KEEP) {
             output.remove();

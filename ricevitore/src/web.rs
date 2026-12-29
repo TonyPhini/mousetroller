@@ -13,7 +13,8 @@ use tungstenite::protocol::{Role, WebSocketConfig};
 use tungstenite::{Message, WebSocket};
 
 pub enum Net {
-    Open(Conn, Sender<Vec<u8>>),
+    /// `true`: collegamento lento (Bluetooth), vedi `session`
+    Open(Conn, Sender<Vec<u8>>, bool),
     Packet(Conn, Vec<u8>),
     Gone(Conn),
     /// un altro computer ha cambiato indirizzo
@@ -39,8 +40,9 @@ impl Inbox {
     }
 }
 
-const FILES: [(&str, &str, &[u8]); 8] = [
+const FILES: [(&str, &str, &[u8]); 9] = [
     ("/", "text/html; charset=utf-8", include_bytes!("../pagina/index.html")),
+    ("/blu.js", "text/javascript; charset=utf-8", include_bytes!("../pagina/blu.js")),
     ("/cifra.js", "text/javascript; charset=utf-8", include_bytes!("../pagina/cifra.js")),
     ("/modelli.js", "text/javascript; charset=utf-8", include_bytes!("../pagina/modelli.js")),
     ("/tastiera.js", "text/javascript; charset=utf-8", include_bytes!("../pagina/tastiera.js")),
@@ -54,6 +56,9 @@ const POLICY: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; conn
 const MAX_HEAD: usize = 8192;
 const MAX_CONNECTIONS: usize = 32;
 static NEXT: AtomicU64 = AtomicU64::new(1);
+pub fn next_id() -> Conn {
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 static OPEN: AtomicUsize = AtomicUsize::new(0);
 /// Nella modalità di prova si scrive ogni richiesta: serve a capire cosa fa davvero il browser.
 pub static TELL: AtomicBool = AtomicBool::new(false);
@@ -148,8 +153,8 @@ fn answer<S: Read + Write>(mut s: S, timer: &TcpStream, inbox: &Inbox) -> io::Re
         let config = WebSocketConfig { max_message_size: Some(1024), max_frame_size: Some(1024), ..Default::default() };
         let ws = WebSocket::from_partially_read(s, head[end..].to_vec(), Role::Server, Some(config));
         let (tx, rx) = channel();
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        inbox.push(Net::Open(id, tx));
+        let id = next_id();
+        inbox.push(Net::Open(id, tx, false));
         talk(ws, id, rx, inbox);
         inbox.push(Net::Gone(id));
         return Ok(());

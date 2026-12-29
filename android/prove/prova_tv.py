@@ -47,9 +47,30 @@ def nuovi(da, s=.5):
 def tasti(da, s=.5): return [p.get("DataOfCmd") for _, p in nuovi(da, s) if p.get("TypeOfRemote") == "SendRemoteKey"]
 
 
+def tasto_html(testo):
+    """I bottoni delle finestre stanno nell'albero dell'accessibilità della pagina."""
+    for _ in range(4):      # la prima lettura sveglia l'accessibilità della pagina e torna vuota
+        shell("uiautomator dump /sdcard/u.xml")
+        if m := re.search(r'text="' + re.escape(testo) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', shell("cat /sdcard/u.xml")): break
+    else: return False
+    a, b, c, e = map(int, m.groups()); shell(f"input tap {(a + c) // 2} {(b + e) // 2}"); return True
+
+
+def apri_menu():
+    """La barra del titolo sta sotto la tacca, che cambia da un telefono all'altro: si prova un po' più in giù ogni volta."""
+    for y in (15, 40, 65):
+        shell(f"input tap {round(60 * d)} {round(y * d)}"); time.sleep(.6)
+        shell("uiautomator dump /sdcard/u.xml")
+        if 'text="TASTIERA"' in shell("cat /sdcard/u.xml"): return True
+    return False
+
+
 shell("settings put secure immersive_mode_confirmations confirmed")   # l'avviso di Android copre la parte alta
 n0 = len(righe())
 shell("am start -W -n io.github.tonyphini.mousetroller/.MainActivity")
+time.sleep(2)
+controlla("finché si usa la tastiera non disturba la TV", len(righe()) == n0, righe()[n0:])
+controlla("dal menu si va alla TV", tasto_html("Chiudi") and apri_menu() and tasto_html("TV"))
 controlla("trova la TV e bussa", aspetta(lambda: any("COLLEGA MouseTroller senza gettone" in l for l in righe()[n0:]), 25), righe()[n0:])
 time.sleep(1.8); figura("tv_permesso"); time.sleep(2); figura("tv_collegata")
 
@@ -75,15 +96,6 @@ n = len(righe()); tocca(104, 358); time.sleep(1.2); figura("tv_app")
 controlla("chiede l'elenco delle app e risponde al ping", any("installedApp" in l for l in righe()[n:]) and any("PONG" in l for l in righe()[n:]), righe()[n:])
 
 
-def tasto_html(testo):
-    """I bottoni delle finestre stanno nell'albero dell'accessibilità della pagina."""
-    for _ in range(4):      # la prima lettura sveglia l'accessibilità della pagina e torna vuota
-        shell("uiautomator dump /sdcard/u.xml")
-        if m := re.search(r'text="' + re.escape(testo) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', shell("cat /sdcard/u.xml")): break
-    else: return False
-    a, b, c, e = map(int, m.groups()); shell(f"input tap {(a + c) // 2} {(b + e) // 2}"); return True
-
-
 n = len(righe()); ok = tasto_html("YouTube"); r = [p.get("data") for _, p in nuovi(n)]
 controlla("apre YouTube", ok and r == [{"action_type": "DEEP_LINK", "appId": "111299001912", "metaTag": ""}], (ok, r))
 tocca(0, 634); time.sleep(1); shell("input text alba%sfucens"); time.sleep(.4); figura("tv_scrivi")
@@ -95,6 +107,6 @@ controlla("in secondo piano lascia la TV", any("CHIUSO" in l for l in righe()[n:
 n = len(righe()); shell("am start -W -n io.github.tonyphini.mousetroller/.MainActivity")
 controlla("al ritorno si ricollega col gettone, senza chiedere", aspetta(lambda: any("gettone giusto" in l for l in righe()[n:]), 8), righe()[n:])
 time.sleep(1); n = len(righe()); tocca(0, 232); r = tasti(n); controlla("e comanda ancora", r == ["KEY_ENTER"], r)
-e = [l for l in adb("logcat", "-d").splitlines() if "FATAL EXCEPTION" in l or "chromium" in l and "Uncaught" in l or "MouseTroller:" in l and "TV:" in l]
+e = [l for l in adb("logcat", "-d").splitlines() if "Process: io.github.tonyphini.mousetroller" in l or "chromium" in l and "Uncaught" in l or "MouseTroller:" in l and "TV:" in l]
 controlla("nessun errore nel registro", not e, e[:5])
 sys.exit(male)

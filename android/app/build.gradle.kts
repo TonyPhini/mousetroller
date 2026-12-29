@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.tonyphini.mousetroller"
         minSdk = 31            // Android 12: da qui i permessi del Bluetooth sono quelli nuovi. Il tablet ha Android 13
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.8.1"
+        versionCode = 4
+        versionName = "0.9.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

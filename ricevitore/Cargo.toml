@@ -1,8 +1,8 @@
 [package]
 name = "mousetroller"
-version = "0.6.0"
+version = "0.9.0"
 edition = "2021"
-description = "Il telefono come touchpad, controller e puntatore del PC, senza app: la pagina la serve il PC"
+description = "Tablet o telefono come tastiera, touchpad, controller e telecomando del PC: app per Android via Bluetooth, o pagina web servita dal PC"
 
 [dependencies]
 chacha20poly1305 = "0.10"
@@ -17,6 +17,9 @@ libc = "0.2"
 tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [profile.release]
 lto = true

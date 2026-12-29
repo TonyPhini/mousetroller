@@ -276,7 +276,8 @@ export class Board {
 
   paint(g, colors, scale) {
     const { box } = this, a = this.active, lit = new Set([...[...this.touches.values()].map((t) => t.k.id), ...this.glow.keys()]);
-    const state = [this.system, this.name, a, this.lock, this.caps, scale, colors.ink, box.x, box.y, box.w, box.h, ...lit].join();
+    // il primo disegno può arrivare prima dei caratteri: quando ci sono si rifà
+    const state = [document.fonts.check('16px VT') && document.fonts.check('16px Jersey'), this.system, this.name, a, this.lock, this.caps, scale, colors.ink, box.x, box.y, box.w, box.h, ...lit].join();
     // il disegno intero si rifà solo se cambia qualcosa: il trackpad sopra ridisegna a ogni movimento
     if (this.shown !== state) {
       this.sheet ??= document.createElement('canvas');

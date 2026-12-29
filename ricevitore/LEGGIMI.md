@@ -1,6 +1,6 @@
-# Il programma per il computer, versione 0.6.0
+# Il programma per il computer, versione 0.9.0
 
-> Guida della versione con la pagina web e il codice QR. È in arrivo l'app per Android col Bluetooth, che toglierà il QR: vedi la [presentazione](../README.it.md).
+> **Con l'app per Android** (solo Linux) non serve il QR: si lancia una volta `./installa_linux.sh`, si abbina il tablet nelle impostazioni del Bluetooth e si apre l'app. Quello che segue vale per la pagina web, che dà gli stessi comandi a iPhone e Mac.
 
 Il telefono (iPhone o Android) diventa touchpad, controller e telecomando del computer. **Niente app da installare:** sul computer gira un solo programma, che mostra un codice QR. Il telefono lo inquadra e apre la pagina nel browser. È lo stesso programma sul Legion (Pop!_OS) e sul MacBook Air.
 
@@ -51,6 +51,8 @@ Chi comanda il puntatore comanda il computer. Per questo ogni pacchetto è cifra
   - `./prove.sh`: tutte le prove insieme, in meno di un minuto; `./prove.sh debug` usa la compilazione veloce mentre si lavora. Dentro ci sono `cargo test` (protocollo e gesti) e la pagina vera in Chrome con dita finte, contro il programma in modalità di prova: `prova_pagina.mjs` (trackpad, menu, telecomando, https), `prova_tastiera.mjs` (tastiera e mouse), `prova_controller.mjs`, `prova_computer.mjs` (due computer finti e il passaggio dall'uno all'altro). Il banco comune è `banco.mjs`; figure in `prove/`.
   - `node prova_mac.mjs`: un dito finto sul trackpad, poi il puntatore del telecomando spostato di 60 punti e riportato indietro (niente clic). `MT_PORTA=47830` per provarlo su una seconda copia senza disturbare quella accesa.
   - `python3 prova_legion.py`: prova completa su Linux con un telefono finto; touchpad e telecomando vengono catturati, quindi sul desktop non si muove niente.
+  - `prova_app.mjs`: la pagina come sta nell'app, su un canale lento come il Bluetooth misurato sul Tab Active3. L'app vera si prova nell'emulatore con `android/prove/prova_pc.py`.
+  - `dbus-run-session -- python3 prova_bluez.py`: su Linux, la consegna del canale Bluetooth con un BlueZ finto.
   - `python3 prova_tastiera_legion.py`: sul Legion, scrive tutti i caratteri sulla tastiera virtuale (catturata) e controlla con la libreria del desktop che escano uguali.
 
 Caratteri Jersey 10 e VT323: licenza SIL OFL 1.1, testi in `pagina/`. I nomi delle console sono marchi dei rispettivi proprietari e indicano soltanto la disposizione dei tasti.

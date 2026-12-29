@@ -14,16 +14,16 @@ export async function prova(port, run) {
   mkdirSync(out, { recursive: true });
   const CHROME = process.env.CHROME ?? (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome');
   // MT_BIN=target/debug/mousetroller mentre si lavora: si compila in un secondo
-  prova.env = { ...process.env, XDG_CONFIG_HOME: tmp, MT_PORTA: port, MT_NOME: 'Mac', MT_SISTEMA: 'mac' };
+  prova.env = { ...process.env, XDG_CONFIG_HOME: tmp, MT_PORTA: port, MT_NOME: 'Mac', MT_SISTEMA: 'mac', ...prova.extra };
   let rx, log = '', bad = 0, mark = 0, ws;
-  const start = () => { rx = spawn(join(here, process.env.MT_BIN ?? 'target/release/mousetroller'), ['--finto'], { env: prova.env }); for (const o of [rx.stdout, rx.stderr]) o.on('data', (d) => { log += d; }); };
+  const start = () => { rx = spawn(join(here, process.env.MT_BIN ?? 'target/release/mousetroller'), ['--finto'], { env: prova.env }); for (const o of [rx.stdout, rx.stderr]) o.on('data', (d) => { log += d; prova.heard?.(String(d)); }); };
   prova.stop = () => rx.kill();
   prova.restart = async () => { rx.kill(); await wait(100); const n = log.length; start(); await until(() => log.slice(n).includes('acceso')); };
   start();
   const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${join(tmp, 'chrome')}`, '--no-first-run', '--ignore-certificate-errors', 'about:blank'], { stdio: 'ignore' });
   const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok ' : 'NO '} ${name} ${ok ? '' : extra}`); if (!ok) bad++; };
   // prima di tutto la sintassi: un solo errore e la pagina resta bianca
-  for (const f of ['app.js', 'cifra.js', 'modelli.js', 'tastiera.js']) {
+  for (const f of ['app.js', 'blu.js', 'cifra.js', 'modelli.js', 'tastiera.js']) {
     try { execFileSync(process.execPath, ['--check', join(here, 'pagina', f)], { stdio: 'pipe' }); } catch (e) { check('sintassi di ' + f, false, e.stderr.toString()); }
   }
   try {
@@ -39,6 +39,8 @@ export async function prova(port, run) {
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.id) { calls.get(m.id)(m); calls.delete(m.id); }
+      if (m.method === 'Runtime.bindingCalled') prova.called?.(m.params.payload);
+      if (m.method) prova.event?.(m);
       if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
       if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors.push(m.params.entry.text);
     };

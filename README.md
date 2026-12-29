@@ -14,10 +14,9 @@ MouseTroller turns a tablet or a phone into the keyboard, trackpad, mouse, gamep
 computer. A small Rust program on the computer creates real virtual devices, so the system and the
 games see a touchpad, a keyboard and a controller, not a remote-desktop app.
 
-> **Status, December 2026: changing course.** The version that does everything shown below is 0.6.0: the
-> computer shows a QR code and the phone opens a web page. MouseTroller is now becoming a **native Android app
-> that connects over Bluetooth**, with no QR code. The APK you can download today is a **remote for Samsung TVs**
-> and a **Bluetooth and Wi-Fi delay test**. It does not control the computer yet.
+> **Status, December 2026.** Since 0.9.0 MouseTroller is a **native Android app that connects over Bluetooth**: pair
+> the tablet with the computer once, open the app, type. No QR code, no network. The app controls **Linux**
+> computers and Samsung TVs. The web page of the earlier versions is still there, for iPhones and for the Mac.
 
 ## The keyboard
 
@@ -52,8 +51,8 @@ Round keys, Italian layout, one keyboard for each kind of computer: white letter
 | **Mouse** | Two buttons and a wheel that scrolls with inertia |
 | **Gamepad** | Eight layouts. Linux sees an Xbox 360 controller, with rumble; on the Mac the buttons become keys |
 | **Remote** | Arrows, OK, volume, and a pointer you can aim with the gyroscope |
-| **TV remote** | Android app only. Finds a Samsung TV on the Wi-Fi network and controls it directly, without the computer: keys, numbers, TV apps, text, pointer |
-| **Two computers** | Two keys above the keyboard switch from one to the other |
+| **TV remote** | App only. Finds a Samsung TV on the Wi-Fi network and controls it directly, without the computer: keys, numbers, TV apps, text, pointer |
+| **Two computers** | Web page only. Two keys above the keyboard switch from one to the other |
 
 The interface is in Italian for now.
 
@@ -61,44 +60,44 @@ The interface is in Italian for now.
 
 | | State |
 |---|---|
-| Computer program and web page (0.6.0) | Work on Linux (Pop!_OS, COSMIC) and macOS. Checked with automated tests and simulated fingers; not yet used daily on a real phone |
-| TV remote in the Android app (0.8.1) | Tested on the Android emulator against a simulated TV; not yet on a real one. For Samsung TVs with network control, roughly 2016 and later |
-| Bluetooth connection | Measured on a Galaxy Tab Active3, round trip: 55 ms for a key press. One message per finger movement clogs it (about 35 messages per second get through), so movements will be grouped |
-| Keyboard, trackpad and gamepads in the Android app | Next step |
+| Android app over Bluetooth, with a Linux computer (0.9.0) | New. Tested in the emulator over a simulated link as slow as the real one, and against BlueZ on Pop!_OS; not yet used on a real tablet |
+| Delay | On a Galaxy Tab Active3 a key press takes 55 ms there and back (measured with 0.7.0). Bluetooth carries only about 35 messages per second, so the app groups the finger positions and the computer plays them back at their own pace |
+| Android app with a Mac or Windows | Not supported yet. On the Mac there is the web page |
+| Web page | Works on Linux (Pop!_OS, COSMIC) and macOS. Checked with automated tests and simulated fingers; not yet used daily on a real phone |
+| TV remote in the app | Tested on the Android emulator against a simulated TV; not yet on a real one. For Samsung TVs with network control, roughly 2016 and later |
 
 ## Try it
 
+### Android app with a Linux computer
+
+You need Android 12 or later, a Linux computer with Bluetooth, and [Rust](https://rustup.rs) to compile the program.
+
+1. On the computer: `ricevitore/installa_linux.sh`. No root; it starts by itself at every login. `/dev/uinput` must be writable: Steam and Sunshine install the rule for it.
+2. Pair the tablet with the computer from the usual Bluetooth settings.
+3. Install the APK from the [releases](https://github.com/TonyPhini/mousetroller/releases), open it and allow **Nearby devices**. The keyboard appears; tap **MouseTroller**, top left, for everything else.
+
+The computer needs version 0.9.0 or later too.
+
 ### Android app: TV remote
 
-Android 12 or later. Install the APK from the [releases](https://github.com/TonyPhini/mousetroller/releases), turn the TV on, connect the
-tablet to the same Wi-Fi network and open the app. The first time, the TV asks for permission: choose **Allow**.
+Turn the TV on, connect the tablet to the same Wi-Fi network and choose **TV** from the menu. The first time, the TV asks for permission: choose **Allow**.
 The app remembers the TV's certificate and refuses to connect if it changes.
 
-### Android app: delay test
-
-You also need a Linux computer with Bluetooth, BlueZ, `python3-dbus` and `python3-gi`.
-
-1. On the computer: `python3 android/prova_ritardo/eco.py`
-2. Pair the tablet with the computer from the usual Bluetooth settings.
-3. In the app, tap the small window at the top, then **Prova del ritardo** and **COMINCIA**. Leave the tablet still for about a minute.
-
-The results appear on the screen and are saved on the computer, in `android/prova_ritardo/risultati/`. Nothing is sent anywhere else.
-
-### The full version, with the web page
+### Web page, without the app
 
 You need [Rust](https://rustup.rs), and the phone on the same network as the computer.
 
-- **Linux:** `ricevitore/installa_linux.sh`, no root. `/dev/uinput` must be writable: Steam and Sunshine install the rule for it.
+- **Linux:** `ricevitore/installa_linux.sh`, then `mousetroller codice` to see the QR code.
 - **macOS:** double-click `Avvia_MouseTroller.command`, then allow Terminal under Privacy & Security → Accessibility.
 
 Scan the QR code with the phone's camera. The full guide, in Italian, is in [ricevitore/LEGGIMI.md](ricevitore/LEGGIMI.md).
 
 ## Security
 
-Whoever controls the keyboard controls the computer. In 0.6.0 every message is encrypted and authenticated with
-the key contained in the QR code: treat that link like a password. The encryption in the page is
-written by hand and has not been reviewed by anyone else, so use it on networks you trust. Over Bluetooth only
-paired devices will be able to connect.
+Whoever controls the keyboard controls the computer. Over Bluetooth only paired devices can connect, and the link
+is encrypted: pair only devices you trust, and remove the ones you no longer use. On the web page every message is encrypted and
+authenticated with the key contained in the QR code: treat that link like a password. The encryption in the page is
+written by hand and has not been reviewed by anyone else, so use it on networks you trust.
 
 ## Build the app
 
@@ -113,8 +112,7 @@ cd android
 |---|---|
 | `ricevitore/` | The computer program, in Rust, with the web page inside |
 | `android/` | The Android app, in Kotlin |
-| `android/prova_ritardo/` | The echo program for the delay test |
-| `android/prove/` | Emulator tests, with a simulated Samsung TV |
+| `android/prove/` | Emulator tests, with a simulated computer link and a simulated Samsung TV |
 
 Issues and pull requests are welcome, in English or Italian.
 
